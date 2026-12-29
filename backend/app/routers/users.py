@@ -69,13 +69,11 @@ async def delete_user(
     return {"message": "User deactivated successfully"}
 
 @router.post("/fix-roles")
+@require_permission("roles.update")
 async def fix_missing_roles(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user)
 ):
     """Helper endpoint to seed missing roles for the current company."""
-    if current_user.role != "admin" and getattr(current_user.user_role, 'code', '') != 'admin':
-        raise HTTPException(status_code=403, detail="Only admins can run this")
-    
     await seed_default_roles(session, current_user.company_id)
     return {"message": "Roles seeded successfully"}

@@ -29,7 +29,7 @@ services:
     restart: always
     ports:
       - "6379:6379"
-    command: redis-server --appendonly yes --protected-mode no
+    command: redis-server --appendonly yes
     networks:
       - postgres_network
     volumes:
@@ -54,8 +54,8 @@ services:
       SECRET_KEY: ${SECRET_KEY}
       ALGORITHM: ${ALGORITHM}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES}
-      # Testing: Usar PostgreSQL real en lugar de SQLite
-      USE_REAL_DB: "true"
+      # Testing: no forzar PostgreSQL real por defecto
+      USE_REAL_DB: "${USE_REAL_DB:-false}"
 
     depends_on:
       db:
@@ -104,14 +104,29 @@ services:
       - ./backend:/app
       - /app/__pycache__
 
+  # Frontend (React + Vite + Nginx)
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
+    container_name: frontend_FastOps
+    restart: always
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+    networks:
+      - postgres_network
+
   # pgAdmin - Interfaz gráfica para PostgreSQL
   pgadmin:
     image: dpage/pgadmin4:latest
     container_name: pgadmin_FastOps
     restart: always
     environment:
-      PGADMIN_DEFAULT_EMAIL: jnonstiiven@gmail.com # Tu email de admin
-      PGADMIN_DEFAULT_PASSWORD: admin123 # Tu contraseña
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-admin@example.com} # Tu email de admin
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:-change_me} # Tu contraseña
       PGADMIN_CONFIG_SERVER_MODE: 'True' # Modo servidor (recomendado para Docker)
     ports:
       - "5051:80" # Puerto PC : Puerto Contenedor (usaremos 5051 para evitar conflictos)

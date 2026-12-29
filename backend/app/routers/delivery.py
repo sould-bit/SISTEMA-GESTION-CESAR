@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_session
 from app.auth_deps import get_current_user
+from app.core.permissions import require_permission
 from app.models.user import User
 from app.services.delivery_service import DeliveryService
 from app.schemas.delivery import (
@@ -41,6 +42,7 @@ router = APIRouter(prefix="/delivery", tags=["Delivery"])
 # =============================================================================
 
 @router.get("/available", response_model=List[DriverRead])
+@require_permission("delivery.read")
 async def list_available_drivers(
     branch_id: int = None,
     db: AsyncSession = Depends(get_session),
@@ -74,6 +76,7 @@ async def list_available_drivers(
 
 
 @router.post("/orders/{order_id}/assign", response_model=AssignmentResponse)
+@require_permission("delivery.manage")
 async def assign_driver_to_order(
     order_id: int,
     request: AssignDriverRequest,
@@ -116,6 +119,7 @@ async def assign_driver_to_order(
 # =============================================================================
 
 @router.get("/my-orders", response_model=DeliveryOrderList)
+@require_permission("delivery.read")
 async def get_my_orders(
     only_active: bool = True,
     db: AsyncSession = Depends(get_session),
@@ -162,6 +166,7 @@ async def get_my_orders(
 
 
 @router.post("/orders/{order_id}/picked-up", response_model=DeliveryStatusUpdate)
+@require_permission("delivery.manage")
 async def mark_order_picked_up(
     order_id: int,
     db: AsyncSession = Depends(get_session),
@@ -193,6 +198,7 @@ async def mark_order_picked_up(
 
 
 @router.post("/orders/{order_id}/delivered", response_model=DeliveryStatusUpdate)
+@require_permission("delivery.manage")
 async def mark_order_delivered(
     order_id: int,
     db: AsyncSession = Depends(get_session),
@@ -228,6 +234,7 @@ async def mark_order_delivered(
 # =============================================================================
 
 @router.post("/shift/start", response_model=ShiftSummary)
+@require_permission("delivery.manage")
 async def start_shift(
     branch_id: int,
     db: AsyncSession = Depends(get_session),
@@ -264,6 +271,7 @@ async def start_shift(
 
 
 @router.get("/shift/current", response_model=ShiftSummary)
+@require_permission("delivery.read")
 async def get_current_shift(
     db: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user)
@@ -302,6 +310,7 @@ async def get_current_shift(
 
 
 @router.post("/shift/close", response_model=ShiftSummary)
+@require_permission("delivery.manage")
 async def close_shift(
     request: CloseShiftRequest,
     db: AsyncSession = Depends(get_session),
@@ -353,6 +362,7 @@ async def close_shift(
 
 
 @router.get("/shift/history", response_model=List[ShiftSummary])
+@require_permission("delivery.read")
 async def get_shift_history(
     limit: int = 10,
     db: AsyncSession = Depends(get_session),

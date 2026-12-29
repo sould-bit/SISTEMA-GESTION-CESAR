@@ -35,7 +35,7 @@ class InventoryService:
         result = await self.db.execute(statement)
         return result.scalars().one_or_none()
 
-    async def initialize_stock(self, branch_id: int, product_id: int) -> Inventory:
+    async def initialize_stock(self, branch_id: int, product_id: int, auto_commit: bool = True) -> Inventory:
         """Crear registro de inventario inicial (en 0)"""
         inventory = Inventory(
             branch_id=branch_id,
@@ -43,8 +43,11 @@ class InventoryService:
             stock=Decimal("0.000")
         )
         self.db.add(inventory)
-        await self.db.commit()
-        await self.db.refresh(inventory)
+        if auto_commit:
+            await self.db.commit()
+            await self.db.refresh(inventory)
+        else:
+            await self.db.flush()
         return inventory
 
     async def update_stock(
@@ -53,9 +56,10 @@ class InventoryService:
         product_id: int, 
         quantity_delta: Decimal, 
         transaction_type: str,
-        user_id: int,
+        user_id: Optional[int],
         reference_id: Optional[str] = None,
-        reason: Optional[str] = None
+        reason: Optional[str] = None,
+        auto_commit: bool = True
     ) -> Inventory:
         """
         Actualizar stock de manera transaccional.
@@ -64,7 +68,7 @@ class InventoryService:
         # 1. Obtener o crear inventario
         inventory = await self.get_stock(branch_id, product_id, for_update=True)
         if not inventory:
-            inventory = await self.initialize_stock(branch_id, product_id)
+            inventory = await self.initialize_stock(branch_id, product_id, auto_commit=auto_commit)
 
         # 2. Calcular nuevo balance
         new_balance = inventory.stock + quantity_delta
@@ -92,8 +96,11 @@ class InventoryService:
         )
         self.db.add(transaction)
         
-        await self.db.commit()
-        await self.db.refresh(inventory)
+        if auto_commit:
+            await self.db.commit()
+            await self.db.refresh(inventory)
+        else:
+            await self.db.flush()
         
         return inventory
 
@@ -121,15 +128,18 @@ class InventoryService:
         result = await self.db.execute(statement)
         return result.scalars().one_or_none()
 
-    async def initialize_ingredient_stock(self, branch_id: int, ingredient_id: uuid.UUID) -> IngredientInventory:
+    async def initialize_ingredient_stock(self, branch_id: int, ingredient_id: uuid.UUID, auto_commit: bool = True) -> IngredientInventory:
         inventory = IngredientInventory(
             branch_id=branch_id,
             ingredient_id=ingredient_id,
             stock=Decimal("0.000")
         )
         self.db.add(inventory)
-        await self.db.commit()
-        await self.db.refresh(inventory)
+        if auto_commit:
+            await self.db.commit()
+            await self.db.refresh(inventory)
+        else:
+            await self.db.flush()
         return inventory
 
     async def update_ingredient_stock(
@@ -142,16 +152,17 @@ class InventoryService:
         reference_id: Optional[str] = None,
         reason: Optional[str] = None,
         cost_per_unit: Optional[Decimal] = None,
-        supplier: Optional[str] = None
+        supplier: Optional[str] = None,
+        auto_commit: bool = True
     ) -> (IngredientInventory, Decimal, Optional[IngredientBatch]):
         """
         Update Ingredient Stock (Realidad Física).
         Maneja creación de Lotes (Batches) para entradas y consumo FIFO para salidas.
-        Retorna: (Inventory, TotalCostOfTransaction)
+        Retorna: (Inventory, TotalCostOfTransaction, CreatedBatch, ConsumedBatches)
         """
         inventory = await self.get_ingredient_stock(branch_id, ingredient_id, for_update=True)
         if not inventory:
-            inventory = await self.initialize_ingredient_stock(branch_id, ingredient_id)
+            inventory = await self.initialize_ingredient_stock(branch_id, ingredient_id, auto_commit=auto_commit)
 
         # Determinar el delta real y nuevo balance
         if transaction_type == "ADJUST":
@@ -229,7 +240,10 @@ class InventoryService:
             reason=reason or supplier
         )
         self.db.add(txn)
-        await self.db.commit()
+        if auto_commit:
+            await self.db.commit()
+        else:
+            await self.db.flush()
         
         # Return batch_consumptions only if FIFO consumption occurred
         consumed_batches = batch_consumptions if 'batch_consumptions' in locals() else []
@@ -316,11 +330,18 @@ class InventoryService:
             })
         return history
 
-    async def revert_ingredient_transaction(self, transaction_id: uuid.UUID, user_id: int, reason: Optional[str] = None) -> Tuple[IngredientInventory, IngredientTransaction]:
+    async def revert_ingredient_transaction(
+        self,
+        transaction_id: uuid.UUID,
+        user_id: int,
+        company_id: int,
+        reason: Optional[str] = None
+    ) -> Tuple[IngredientInventory, IngredientTransaction]:
         """
         Revierte un movimiento de inventario (Kardex).
+        - Valida aislamiento multi-tenant por company_id.
         - Solo permite revertir ajustes (ADJUST/ADJ).
-        - Utiliza update_stock para garantizar que los lotes (FIFO) se actualicen.
+        - Utiliza update_ingredient_stock para garantizar que los lotes (FIFO) se actualicen.
         """
         # 1. Obtener transacción original
         stmt = select(IngredientTransaction).where(IngredientTransaction.id == transaction_id)
@@ -336,7 +357,24 @@ class InventoryService:
                 detail=f"No se puede revertir una transacción de tipo {txn.transaction_type}. Solo se permiten ajustes."
             )
 
-        # 1.1 Validar si ya fue revertida anteriormente
+        # 2. Obtener inventario e ingrediente relacionado (validando company_id)
+        stmt_info = (
+            select(IngredientInventory, Ingredient)
+            .join(Ingredient, IngredientInventory.ingredient_id == Ingredient.id)
+            .where(
+                IngredientInventory.id == txn.inventory_id,
+                Ingredient.company_id == company_id
+            )
+        )
+        result_info = await self.db.execute(stmt_info)
+        row = result_info.first()
+        
+        if not row:
+            raise HTTPException(status_code=404, detail="Transacción no encontrada")
+        
+        inventory, ingredient = row
+
+        # 2.1 Validar si ya fue revertida anteriormente
         stmt_check = select(IngredientTransaction).where(
             and_(
                 IngredientTransaction.transaction_type == "REVERT_ADJ",
@@ -350,31 +388,13 @@ class InventoryService:
                 detail="Esta transacción ya ha sido revertida anteriormente."
             )
 
-        # 2. Obtener inventario e ingrediente relacionado
-        stmt_info = (
-            select(IngredientInventory, Ingredient)
-            .join(Ingredient, IngredientInventory.ingredient_id == Ingredient.id)
-            .where(IngredientInventory.id == txn.inventory_id)
-        )
-        result_info = await self.db.execute(stmt_info)
-        row = result_info.first()
-        
-        if not row:
-            raise HTTPException(status_code=404, detail="Inventario o Ingrediente no encontrado")
-        
-        inventory, ingredient = row
-
         # 3. Calcular delta inverso
-        # Si el ajuste sumó 5, ahora restamos 5 (OUT).
-        # Si el ajuste restó 5, ahora sumamos 5 (IN).
         inverse_delta = txn.quantity * -1
         
         # 4. Ejecutar actualización de stock unificada (Maneja Lotes)
-        # Usamos el tipo REVERT_ADJ para que sea auditable
-        # Si inverse_delta > 0 (entrada), usamos el costo actual del ingrediente
         cost = ingredient.current_cost if inverse_delta > 0 else Decimal(0)
         
-        new_inv, _, _, new_txn = await self.update_ingredient_stock(
+        new_inv, _, _, _ = await self.update_ingredient_stock(
             branch_id=inventory.branch_id,
             ingredient_id=ingredient.id,
             quantity_delta=inverse_delta,
@@ -384,8 +404,21 @@ class InventoryService:
             reason=reason.strip() if (reason and reason.strip()) else f"Reversión de ajuste {str(txn.id)[:8]}",
             cost_per_unit=cost
         )
+
+        # Recuperar el registro real de la transacción de reversión recién creada
+        stmt_revert_txn = (
+            select(IngredientTransaction)
+            .where(
+                IngredientTransaction.inventory_id == new_inv.id,
+                IngredientTransaction.transaction_type == "REVERT_ADJ",
+                IngredientTransaction.reference_id == str(txn.id)
+            )
+            .order_by(IngredientTransaction.created_at.desc())
+        )
+        res_revert_txn = await self.db.execute(stmt_revert_txn)
+        revert_txn = res_revert_txn.scalars().first()
         
-        return new_inv, new_txn
+        return new_inv, revert_txn
 
     async def restore_stock_to_batches(
         self,
@@ -394,7 +427,10 @@ class InventoryService:
         quantity: Decimal,
         user_id: Optional[int] = None,
         reason: Optional[str] = None,
-        unit_cost: Optional[Decimal] = None
+        unit_cost: Optional[Decimal] = None,
+        transaction_type: str = "PRODUCTION_ROLLBACK",
+        reference_id: Optional[str] = None,
+        auto_commit: bool = True
     ) -> IngredientInventory:
         """
         Restaura stock a un lote existente (Logic Smart Merge).
@@ -407,7 +443,7 @@ class InventoryService:
         # 1. Update Inventory (Single Source of Truth)
         inventory = await self.get_ingredient_stock(branch_id, ingredient_id, for_update=True)
         if not inventory:
-             inventory = await self.initialize_ingredient_stock(branch_id, ingredient_id)
+            inventory = await self.initialize_ingredient_stock(branch_id, ingredient_id, auto_commit=auto_commit)
         
         inventory.stock += quantity
         self.db.add(inventory)
@@ -468,16 +504,19 @@ class InventoryService:
         # 3. Transaction Log
         txn = IngredientTransaction(
             inventory_id=inventory.id,
-            transaction_type="PRODUCTION_ROLLBACK",
+            transaction_type=transaction_type,
             quantity=quantity,
             balance_after=inventory.stock,
-            reference_id=None,
+            reference_id=reference_id,
             user_id=user_id,
             reason=reason or f"Restaurado a Lote {'Existente' if target_batch else 'Nuevo'}"
         )
         self.db.add(txn)
         
-        await self.db.commit()
+        if auto_commit:
+            await self.db.commit()
+        else:
+            await self.db.flush()
         return inventory
 
     async def _consume_stock_fifo(
@@ -555,7 +594,8 @@ class InventoryService:
         branch_id: int,
         ingredient_id: uuid.UUID,
         user_id: Optional[int] = None,
-        reason: Optional[str] = None
+        reason: Optional[str] = None,
+        auto_commit: bool = True
     ) -> None:
         """
         Restore stock to a SPECIFIC batch (precise reversal).
@@ -566,7 +606,7 @@ class InventoryService:
         # 1. Update Inventory (Single Source of Truth)
         inventory = await self.get_ingredient_stock(branch_id, ingredient_id, for_update=True)
         if not inventory:
-            inventory = await self.initialize_ingredient_stock(branch_id, ingredient_id)
+            inventory = await self.initialize_ingredient_stock(branch_id, ingredient_id, auto_commit=auto_commit)
         
         inventory.stock += quantity
         self.db.add(inventory)
@@ -588,7 +628,7 @@ class InventoryService:
             logging.warning(f"Batch {batch_id} not found for stock restoration. Creating fallback.")
             # Fallback: Use smart restoration (legacy behavior)
             await self.restore_stock_to_batches(
-                branch_id, ingredient_id, quantity, user_id, reason
+                branch_id, ingredient_id, quantity, user_id, reason, auto_commit=auto_commit
             )
             return
 
@@ -602,6 +642,10 @@ class InventoryService:
             reason=reason or f"Restaurado a Lote {batch_id}"
         )
         self.db.add(txn)
+        if auto_commit:
+            await self.db.commit()
+        else:
+            await self.db.flush()
 
 
 

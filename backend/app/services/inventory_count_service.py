@@ -68,8 +68,14 @@ class InventoryCountService:
         await self.db.refresh(count)
         return count
 
-    async def update_count_item(self, count_id: uuid.UUID, ingredient_id: uuid.UUID, counted_qty: Decimal):
-        """Actualiza el conteo físico de un ítem."""
+    async def update_count_item(self, count_id: uuid.UUID, ingredient_id: uuid.UUID, counted_qty: Decimal, company_id: int):
+        """Actualiza el conteo físico de un ítem (validando tenant)."""
+        count = await self.db.get(InventoryCount, count_id)
+        if not count or count.company_id != company_id:
+            raise HTTPException(status_code=404, detail="Count not found")
+        if count.status != InventoryCountStatus.OPEN:
+            raise HTTPException(status_code=400, detail="Count is not OPEN")
+
         stmt = select(InventoryCountItem).where(
             InventoryCountItem.count_id == count_id,
             InventoryCountItem.ingredient_id == ingredient_id
@@ -85,10 +91,10 @@ class InventoryCountService:
         await self.db.commit()
         return item
 
-    async def close_count(self, count_id: uuid.UUID):
+    async def close_count(self, count_id: uuid.UUID, company_id: int):
         """Cierra el conteo. Ya no se pueden editar cantidades."""
         count = await self.db.get(InventoryCount, count_id)
-        if not count:
+        if not count or count.company_id != company_id:
             raise HTTPException(status_code=404, detail="Count not found")
             
         if count.status != InventoryCountStatus.OPEN:
@@ -100,13 +106,13 @@ class InventoryCountService:
         await self.db.commit()
         return count
 
-    async def apply_adjustments(self, count_id: uuid.UUID, user_id: int):
+    async def apply_adjustments(self, count_id: uuid.UUID, user_id: int, company_id: int):
         """
         Aplica las diferencias al inventario real.
         Genera movimientos de tipo "AUDIT_ADJUST".
         """
         count = await self.db.get(InventoryCount, count_id)
-        if not count:
+        if not count or count.company_id != company_id:
             raise HTTPException(status_code=404, detail="Count not found")
             
         if count.status != InventoryCountStatus.CLOSED:

@@ -73,12 +73,15 @@ class RecipeAnalyticsService:
             "message": message
         }
 
-    async def get_recipe_recommendation(self, recipe_id: uuid.UUID, branch_id: int):
+    async def get_recipe_recommendation(self, recipe_id: uuid.UUID, branch_id: int, company_id: int):
         """
-        Analiza una receta y sugiere calibración basada en el ingrediente principal.
+        Analiza una receta y sugiere calibración basada en el ingrediente principal (aislado por tenant).
         """
         # 1. Get Recipe
-        stmt = select(Recipe).where(Recipe.id == recipe_id)
+        stmt = select(Recipe).where(
+            Recipe.id == recipe_id,
+            Recipe.company_id == company_id,
+        )
         # Load items
         from sqlalchemy.orm import selectinload
         stmt = stmt.options(selectinload(Recipe.items).selectinload(RecipeItem.ingredient))

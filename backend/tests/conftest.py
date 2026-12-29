@@ -38,8 +38,13 @@ from app.utils.security import get_password_hash, create_access_token
 from decimal import Decimal
 import uuid
 
-# Use environment variable or fallback to Docker DB
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+asyncpg://fastops_user:fastops_password@db:5432/cesar_db")
+# Use environment variable or isolated in-memory SQLite by default
+if os.getenv("USE_REAL_DB", "false").lower() == "true":
+    DATABASE_URL = os.getenv("DATABASE_URL")
+    if not DATABASE_URL:
+        raise RuntimeError("DATABASE_URL must be set when USE_REAL_DB=true")
+else:
+    DATABASE_URL = os.getenv("TEST_DATABASE_URL", "sqlite+aiosqlite:///:memory:")
 if DATABASE_URL.startswith("postgresql://"):
     DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://")
 

@@ -99,7 +99,7 @@ class BeverageService:
         self.db.add(ingredient)
         await self.db.flush()  # Get ingredient ID
         
-        # 2. Create initial batch if stock > 0
+        # 2. Create initial batch if stock > 0 (sin commit intermedio para atomicidad)
         if initial_stock > 0:
             await self.inventory_service.update_ingredient_stock(
                 branch_id=branch_id,
@@ -109,7 +109,8 @@ class BeverageService:
                 cost_per_unit=cost,
                 supplier=supplier or "Compra Inicial",
                 user_id=user_id,
-                reason=f"Stock inicial de {name}"
+                reason=f"Stock inicial de {name}",
+                auto_commit=False
             )
         
         # 3. Create Product (the "sales" entity)
@@ -131,13 +132,16 @@ class BeverageService:
         recipe = Recipe(
             product_id=product.id,
             name=f"Receta Auto: {name}",
-            description="Receta 1:1 generada automáticamente para mercadería",
             company_id=company_id,
             is_active=True,
             recipe_type="AUTO"  # Mark as auto-generated
         )
         self.db.add(recipe)
         await self.db.flush()  # Get recipe ID
+
+        # Vincular receta activa al producto
+        product.active_recipe_id = recipe.id
+        self.db.add(product)
         
         # 5. Create single RecipeItem (qty=1)
         recipe_item = RecipeItem(
@@ -167,6 +171,7 @@ class BeverageService:
     async def update_beverage(
         self,
         product_id: int,
+        company_id: int,
         name: Optional[str] = None,
         cost: Optional[Decimal] = None,
         sale_price: Optional[Decimal] = None,
@@ -185,9 +190,9 @@ class BeverageService:
         - Ingredient: name, current_cost, sku
         - Optionally add more stock via new batch
         """
-        # 1. Find the Product
+        # 1. Find the Product (validando company_id)
         product = await self.db.get(Product, product_id)
-        if not product:
+        if not product or product.company_id != company_id:
             raise ValueError(f"Product with ID {product_id} not found")
         
         # 2. Find the linked Recipe and Ingredient
@@ -276,7 +281,7 @@ class BeverageService:
             "message": f"Bebida '{product.name}' actualizada correctamente"
         }
     
-    async def delete_beverage(self, product_id: int) -> dict:
+    async def delete_beverage(self, product_id: int, company_id: int) -> dict:
         """
         Soft-deletes a beverage and cascades to linked Ingredient and Batches.
         
@@ -284,9 +289,9 @@ class BeverageService:
         - Ingredient: is_active = False  
         - Batches: is_active = False
         """
-        # 1. Find the Product
+        # 1. Find the Product (validando company_id)
         product = await self.db.get(Product, product_id)
-        if not product:
+        if not product or product.company_id != company_id:
             raise ValueError(f"Product with ID {product_id} not found")
         
         # 2. Find the linked Recipe and Ingredient

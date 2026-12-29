@@ -7,6 +7,8 @@ from datetime import datetime
 
 from app.database import get_session
 from app.auth_deps import get_current_user
+from app.core.permissions import require_permission
+from app.core.branch_access import validate_branch_access
 from app.models.user import User
 from app.services.inventory_count_service import InventoryCountService
 from app.models.inventory_count import InventoryCount, InventoryCountItem, InventoryCountStatus
@@ -41,14 +43,14 @@ class InventoryCountList(BaseModel):
     notes: Optional[str]
 
 @router.post("/", response_model=InventoryCountList, status_code=201)
+@require_permission("inventory.adjust")
 async def start_count(
     data: InventoryCountCreate,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
+    await validate_branch_access(data.branch_id, current_user, session)
     service = InventoryCountService(session)
-    # Validate branch access? Assumed handled if user has permissions. 
-    # Ideally check if branch belongs to user company.
     
     count = await service.create_count(
         company_id=current_user.company_id,
@@ -59,6 +61,7 @@ async def start_count(
     return count
 
 @router.get("/{count_id}", response_model=InventoryCountDetail)
+@require_permission("inventory.read")
 async def get_count_detail(
     count_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
@@ -100,6 +103,7 @@ async def get_count_detail(
     )
 
 @router.post("/{count_id}/items", status_code=200)
+@require_permission("inventory.adjust")
 async def update_items(
     count_id: uuid.UUID,
     items: List[InventoryCountItemUpdate],
@@ -108,34 +112,33 @@ async def update_items(
 ):
     service = InventoryCountService(session)
     
-    # Verify count belongs to company
-    # (Implicitly handled if using service methods that check ID, but service doesn't check company currently, only ID)
-    # So we should check here or add to service.
-    
     for item in items:
         await service.update_count_item(
             count_id=count_id,
             ingredient_id=item.ingredient_id,
-            counted_qty=item.counted_quantity
+            counted_qty=item.counted_quantity,
+            company_id=current_user.company_id
         )
     return {"status": "ok", "updated": len(items)}
 
 @router.post("/{count_id}/close", status_code=200)
+@require_permission("inventory.adjust")
 async def close_count(
     count_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
     service = InventoryCountService(session)
-    await service.close_count(count_id)
+    await service.close_count(count_id, company_id=current_user.company_id)
     return {"status": "closed"}
 
 @router.post("/{count_id}/apply", status_code=200)
+@require_permission("inventory.adjust")
 async def apply_count(
     count_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
     service = InventoryCountService(session)
-    await service.apply_adjustments(count_id, user_id=current_user.id)
+    await service.apply_adjustments(count_id, user_id=current_user.id, company_id=current_user.company_id)
     return {"status": "applied"}

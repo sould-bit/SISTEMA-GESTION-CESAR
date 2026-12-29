@@ -4,15 +4,17 @@ Router para Ingredientes (Insumos / Materia Prima).
 Endpoints CRUD para gestionar ingredientes que se usan en recetas.
 """
 
-from typing import List
+from typing import List, Optional
 import uuid
+from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_session
 from app.auth_deps import get_current_user
+from app.core.permissions import require_permission
+from app.core.branch_access import resolve_user_branch_id
 from app.models.user import User
-from app.services.ingredient_service import IngredientService
 from app.services.ingredient_service import IngredientService
 from app.services.cost_engine_service import CostEngineService
 from app.services.inventory_service import InventoryService
@@ -42,6 +44,7 @@ router = APIRouter(
 
 
 @router.get("/", response_model=List[IngredientListResponse])
+@require_permission("inventory.read")
 async def list_ingredients(
     active_only: bool = Query(True, description="Solo ingredientes activos"),
     ingredient_type: str = Query(None, description="Filtrar por tipo (RAW, PROCESSED, MERCHANDISE)"),
@@ -66,6 +69,7 @@ async def list_ingredients(
 
 
 @router.get("/audits/history", response_model=List[IngredientStockMovementResponse])
+@require_permission("inventory.read")
 async def get_global_audit_history(
     limit: int = Query(100, ge=1, le=500),
     session: AsyncSession = Depends(get_session),
@@ -81,6 +85,7 @@ async def get_global_audit_history(
 
 
 @router.post("/transactions/{transaction_id}/revert", response_model=dict)
+@require_permission("inventory.adjust")
 async def revert_transaction(
     transaction_id: uuid.UUID,
     data: TransactionRevert,
@@ -91,7 +96,8 @@ async def revert_transaction(
     inv_service = InventoryService(session)
     inventory, transaction = await inv_service.revert_ingredient_transaction(
         transaction_id=transaction_id, 
-        user_id=current_user.id, 
+        user_id=current_user.id,
+        company_id=current_user.company_id,
         reason=data.reason
     )
     
@@ -104,6 +110,7 @@ async def revert_transaction(
 
 
 @router.get("/{ingredient_id}", response_model=IngredientResponse)
+@require_permission("inventory.read")
 async def get_ingredient(
     ingredient_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
@@ -123,6 +130,7 @@ async def get_ingredient(
 
 
 @router.post("/", response_model=IngredientResponse, status_code=201)
+@require_permission("inventory.adjust")
 async def create_ingredient(
     data: IngredientCreate,
     session: AsyncSession = Depends(get_session),
@@ -144,6 +152,7 @@ async def create_ingredient(
 
 
 @router.patch("/{ingredient_id}", response_model=IngredientResponse)
+@require_permission("inventory.adjust")
 async def update_ingredient(
     ingredient_id: uuid.UUID,
     data: IngredientUpdate,
@@ -174,6 +183,7 @@ async def update_ingredient(
 
 
 @router.delete("/{ingredient_id}", status_code=204)
+@require_permission("inventory.adjust")
 async def delete_ingredient(
     ingredient_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
@@ -193,6 +203,7 @@ async def delete_ingredient(
 
 
 @router.post("/{ingredient_id}/update-cost", response_model=IngredientResponse)
+@require_permission("inventory.adjust")
 async def update_ingredient_cost(
     ingredient_id: uuid.UUID,
     data: IngredientCostUpdate,
@@ -227,6 +238,7 @@ async def update_ingredient_cost(
     return ingredient
 
 @router.get("/{ingredient_id}/cost-history", response_model=List[IngredientCostHistoryResponse])
+@require_permission("inventory.read")
 async def get_cost_history(
     ingredient_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
@@ -246,6 +258,7 @@ async def get_cost_history(
 
 
 @router.get("/{ingredient_id}/history", response_model=List[IngredientStockMovementResponse])
+@require_permission("inventory.read")
 async def get_ingredient_history(
     ingredient_id: uuid.UUID,
     limit: int = Query(20, ge=1, le=100),
@@ -267,6 +280,7 @@ async def get_ingredient_history(
 
 
 @router.get("/{ingredient_id}/batches", response_model=List[IngredientBatchResponse])
+@require_permission("inventory.read")
 async def get_ingredient_batches(
     ingredient_id: uuid.UUID,
     active_only: bool = Query(True),
@@ -287,6 +301,7 @@ async def get_ingredient_batches(
 
 
 @router.get("/{ingredient_id}/impact", response_model=dict)
+@require_permission("inventory.read")
 async def get_ingredient_impact(
     ingredient_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
@@ -311,13 +326,12 @@ async def get_ingredient_impact(
     return impact
 
 
-    return impact
-
-
 @router.post("/{ingredient_id}/stock", response_model=dict)
+@require_permission("inventory.adjust")
 async def update_ingredient_stock(
     ingredient_id: uuid.UUID,
     data: IngredientStockUpdate,
+    branch_id: Optional[int] = Query(None, description="ID de sucursal"),
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
@@ -345,14 +359,10 @@ async def update_ingredient_stock(
     # Usar InventoryService para actualizar el stock
     inv_service = InventoryService(session)
     
-    # Obtener el branch_id del usuario actual (asumiendo que el usuario pertenece a un branch activo)
-    # Por ahora usaremos el primer branch de la compañía como fallback o requerir branch en el header
-    # Simplificación: Usar branch_id = 1 o buscar el branch asociado al usuario.
-    # TODO: Implementar lógica robusta de selección de sucursal. Asumiremos branch_id del usuario si existe.
-    branch_id = current_user.branch_id if hasattr(current_user, 'branch_id') and current_user.branch_id else 1
+    resolved_branch_id = await resolve_user_branch_id(session, current_user, branch_id)
     
     inventory, _, _, _ = await inv_service.update_ingredient_stock(
-        branch_id=branch_id,
+        branch_id=resolved_branch_id,
         ingredient_id=ingredient_id,
         quantity_delta=quantity,
         transaction_type=data.transaction_type,
@@ -366,11 +376,12 @@ async def update_ingredient_stock(
     return {
         "ingredient_id": ingredient_id,
         "new_stock": inventory.stock,
-        "branch_id": branch_id
+        "branch_id": resolved_branch_id
     }
 
 
 @router.patch("/batches/{batch_id}", response_model=IngredientBatchResponse)
+@require_permission("inventory.adjust")
 async def update_batch(
     batch_id: uuid.UUID,
     data: IngredientBatchUpdate,
@@ -408,6 +419,7 @@ async def update_batch(
 
 
 @router.delete("/batches/{batch_id}", status_code=204)
+@require_permission("inventory.adjust")
 async def delete_batch(
     batch_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
@@ -445,9 +457,11 @@ async def delete_batch(
 
 
 @router.patch("/{ingredient_id}/inventory", response_model=dict)
+@require_permission("inventory.adjust")
 async def update_ingredient_inventory_settings(
     ingredient_id: uuid.UUID,
     data: IngredientInventorySettingsUpdate,
+    branch_id: Optional[int] = Query(None, description="ID de sucursal"),
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
@@ -462,15 +476,14 @@ async def update_ingredient_inventory_settings(
     if existing.company_id != current_user.company_id:
         raise HTTPException(status_code=403, detail="Access denied")
     
-    # Obtener el branch_id (mismo fallback que en update_stock)
-    branch_id = current_user.branch_id if hasattr(current_user, 'branch_id') and current_user.branch_id else 1
+    resolved_branch_id = await resolve_user_branch_id(session, current_user, branch_id)
     
     # Buscar el registro de inventario
     from sqlalchemy import select
     from app.models.ingredient_inventory import IngredientInventory
     
     stmt = select(IngredientInventory).where(
-        IngredientInventory.branch_id == branch_id,
+        IngredientInventory.branch_id == resolved_branch_id,
         IngredientInventory.ingredient_id == ingredient_id
     )
     result = await session.execute(stmt)
@@ -479,7 +492,7 @@ async def update_ingredient_inventory_settings(
     if not inventory:
         # Inicializar si no existe
         inventory = IngredientInventory(
-            branch_id=branch_id,
+            branch_id=resolved_branch_id,
             ingredient_id=ingredient_id,
             stock=Decimal(0),
             min_stock=Decimal(0)
@@ -498,7 +511,7 @@ async def update_ingredient_inventory_settings(
     
     return {
         "ingredient_id": ingredient_id,
-        "branch_id": branch_id,
+        "branch_id": resolved_branch_id,
         "min_stock": inventory.min_stock,
         "max_stock": inventory.max_stock
     }

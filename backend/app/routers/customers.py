@@ -61,6 +61,7 @@ class AddressCreate(SQLModel):
 # --- Endpoints ---
 
 @router.get("/search", response_model=Optional[CustomerRead])
+@require_permission("customers.read")
 async def search_customer(
     phone: str = Query(..., min_length=7),
     db: AsyncSession = Depends(get_session),
@@ -75,6 +76,7 @@ async def search_customer(
 
 
 @router.post("/", response_model=CustomerRead, status_code=status.HTTP_201_CREATED)
+@require_permission("customers.create")
 async def create_customer(
     customer_in: CustomerCreate,
     db: AsyncSession = Depends(get_session),
@@ -93,6 +95,7 @@ async def create_customer(
 
 
 @router.get("/{customer_id}/addresses", response_model=List[CustomerAddress])
+@require_permission("customers.read")
 async def get_addresses(
     customer_id: int,
     db: AsyncSession = Depends(get_session),
@@ -104,6 +107,7 @@ async def get_addresses(
 
 
 @router.post("/{customer_id}/addresses", response_model=CustomerAddress)
+@require_permission("customers.create")
 async def add_address(
     customer_id: int,
     address_in: AddressCreate,
@@ -161,6 +165,12 @@ async def login_public(
     db: AsyncSession = Depends(get_session)
 ):
     """Login simplificado por teléfono para clientes."""
+    if not settings.ALLOW_INSECURE_CUSTOMER_LOGIN:
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail="Autenticación de clientes deshabilitada hasta implementar verificación OTP/contraseña"
+        )
+
     company_service = CompanyService(db)
     customer_service = CustomerService(db)
     

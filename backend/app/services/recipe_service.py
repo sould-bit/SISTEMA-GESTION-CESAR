@@ -72,8 +72,13 @@ class RecipeService:
         """
         Crea una receta nueva y calcula su costo inicial.
         """
-        # Validar si ya existe receta para este producto?
-        # TODO: Add check if product already has recipe? Router docs say "Un producto solo puede tener una receta"
+        # Validar que el producto exista y pertenezca a la empresa
+        prod_res = await self.session.execute(
+            select(Product).where(Product.id == product_id, Product.company_id == company_id)
+        )
+        product = prod_res.scalar_one_or_none()
+        if not product:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
         
         recipe = Recipe(
             id=uuid.uuid4(),
@@ -84,6 +89,10 @@ class RecipeService:
         )
         self.session.add(recipe)
         await self.session.flush() # Para tener ID disponible si fuera necesario, aunque es UUID
+
+        # Vincular como receta activa del producto
+        product.active_recipe_id = recipe.id
+        self.session.add(product)
         
         total_cost = Decimal(0)
         
@@ -156,14 +165,15 @@ class RecipeService:
         return recipe
 
     async def update_recipe_items(self, recipe_id: uuid.UUID, company_id: int, items_data: List[RecipeItemCreate]) -> Recipe:
-        # First, delete existing items using raw SQL (before loading recipe to avoid session conflicts)
-        stmt = delete(RecipeItem).where(RecipeItem.recipe_id == recipe_id)
-        await self.session.execute(stmt)
-        
-        # Now get the recipe (items relationship will be empty since we deleted them)
+        # Verificar primero propiedad multi-tenant antes de borrar items
         recipe = await self.get_recipe(recipe_id, company_id)
         if not recipe:
-             raise HTTPException(status_code=404, detail="Recipe not found")
+            raise HTTPException(status_code=404, detail="Recipe not found")
+
+        # Ahora eliminar items existentes de forma segura
+        stmt = delete(RecipeItem).where(RecipeItem.recipe_id == recipe_id)
+        await self.session.execute(stmt)
+        await self.session.flush()
         
         total_cost = Decimal(0)
         

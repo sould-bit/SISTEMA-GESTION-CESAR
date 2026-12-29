@@ -18,6 +18,7 @@ from sqlalchemy.orm import selectinload
 from app.models.recipe import Recipe
 from app.models.recipe_item import RecipeItem
 from app.models.ingredient import Ingredient
+from app.services.unit_conversion_service import UnitConversionService
 
 
 class CostEngineService:
@@ -30,6 +31,7 @@ class CostEngineService:
     
     def __init__(self, session: AsyncSession):
         self.session = session
+        self.conversion_service = UnitConversionService(session)
 
     async def recalculate_all_recipes_for_ingredient(self, ingredient_id: uuid.UUID) -> List[int]:
         """
@@ -58,12 +60,23 @@ class CostEngineService:
         updated_recipe_ids = set()
         
         for item in items:
-            # Aplicar yield_factor del ingrediente para calcular cantidad neta
+            # Aplicar yield_factor del ingrediente para calcular cantidad neta aprovechable
             yield_factor = ingredient.yield_factor or 1.0
             item.net_quantity = item.gross_quantity * Decimal(str(yield_factor))
             
-            # Recalcular costo: cantidad_neta * costo_ingrediente
-            new_item_cost = item.net_quantity * ingredient.current_cost
+            # Convertir cantidad bruta (retirada de almacén) a unidad base para costeo real
+            if item.measure_unit and ingredient.base_unit:
+                try:
+                    qty_in_base = await self.conversion_service.convert(
+                        float(item.gross_quantity), item.measure_unit, ingredient.base_unit
+                    )
+                except ValueError:
+                    qty_in_base = float(item.gross_quantity)
+            else:
+                qty_in_base = float(item.gross_quantity)
+
+            # El costo lo determina la cantidad bruta retirada de almacén (NO net_quantity)
+            new_item_cost = Decimal(str(qty_in_base)) * ingredient.current_cost
             item.calculated_cost = new_item_cost
             
             self.session.add(item)

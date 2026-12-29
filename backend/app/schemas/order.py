@@ -61,6 +61,7 @@ class OrderCreate(BaseModel):
     delivery_type: str = "dine_in" # dine_in, takeaway, delivery
     delivery_address: Optional[str] = None
     delivery_notes: Optional[str] = None
+    delivery_fee: Decimal = Field(default=Decimal("0.00"), ge=0)
 
     @field_validator('items')
     def validate_items_params(cls, v):
@@ -98,3 +99,10 @@ class OrderRead(BaseModel):
     
     class Config:
         from_attributes = True
+
+
+class OrderListResponse(BaseModel):
+    items: List[OrderRead]
+    total: int
+    page: int
+    page_size: int

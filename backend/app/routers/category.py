@@ -23,6 +23,7 @@ from app.dependencies import (
 )
 from app.schemas.category import CategoryRead, CategoryCreate, CategoryUpdate
 from app.services import CategoryService
+from app.core.permissions import require_permission
 
 router = APIRouter(prefix="/categories", tags=["categories"])
 
@@ -41,8 +42,10 @@ def get_category_service(session: AsyncSession = Depends(get_session)) -> Catego
 # ENDPOINT: LISTAR CATEGORÍAS
 # ============================================
 @router.get("/", response_model=List[CategoryRead])
+@require_permission("categories.read")
 async def get_categories(
     current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
     category_service: CategoryService = Depends(get_category_service)
 ):
     """
@@ -64,9 +67,12 @@ async def get_categories(
 # ENDPOINT: CREAR CATEGORÍA
 # ============================================
 @router.post("/", response_model=CategoryRead)
+@require_permission("categories.create")
 async def create_category(
     category_data: CategoryCreate,
     company_id: int = Depends(verify_current_user_company),  # ✅ Retorna int del usuario
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
     category_service: CategoryService = Depends(get_category_service)
 ):
     """
@@ -100,9 +106,11 @@ async def create_category(
 # ENDPOINT: OBTENER CATEGORÍA POR ID
 # ============================================
 @router.get("/{category_id}", response_model=CategoryRead)
+@require_permission("categories.read")
 async def get_category(
     category_id: int,
     current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
     category_service: CategoryService = Depends(get_category_service)
 ):
     """
@@ -127,10 +135,12 @@ async def get_category(
 # ENDPOINT: ACTUALIZAR CATEGORÍA
 # ============================================
 @router.put("/{category_id}", response_model=CategoryRead)
+@require_permission("categories.update")
 async def update_category(
     category_id: int,
     category_data: CategoryUpdate,
     current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
     category_service: CategoryService = Depends(get_category_service)
 ):
     """
@@ -161,9 +171,11 @@ async def update_category(
 # ENDPOINT: ELIMINAR CATEGORÍA (SOFT DELETE)
 # ============================================
 @router.delete("/{category_id}")
+@require_permission("categories.delete")
 async def delete_category(
     category_id: int,
     current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
     category_service: CategoryService = Depends(get_category_service)
 ):
     """

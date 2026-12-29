@@ -12,6 +12,9 @@ class PaymentBase(BaseModel):
 class PaymentCreate(PaymentBase):
     order_id: int
 
+class PaymentRefundRequest(BaseModel):
+    reason: Optional[str] = None
+
 class PaymentRead(PaymentBase):
     id: int
     company_id: int

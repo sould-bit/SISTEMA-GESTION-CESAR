@@ -11,6 +11,7 @@ from fastapi import HTTPException, status
 from app.models.cash_closure import CashClosure, CashClosureStatus
 from app.models.payment import Payment, PaymentMethod, PaymentStatus
 from app.models.user import User
+from app.core.branch_access import resolve_user_branch_id
 
 logger = logging.getLogger(__name__)
 
@@ -18,10 +19,11 @@ class CashService:
     def __init__(self, db: AsyncSession):
         self.db = db
 
-    async def get_active_closure(self, user_id: int) -> Optional[CashClosure]:
-        """Obtiene la caja abierta actual del usuario (o de la sucursal, depende de regla de negocio). Por ahora por usuario."""
+    async def get_active_closure(self, user_id: int, company_id: int) -> Optional[CashClosure]:
+        """Obtiene la caja abierta actual del usuario en su empresa."""
         stmt = select(CashClosure).where(
             CashClosure.user_id == user_id,
+            CashClosure.company_id == company_id,
             CashClosure.status == CashClosureStatus.OPEN
         )
         result = await self.db.execute(stmt)
@@ -30,17 +32,19 @@ class CashService:
     async def open_register(self, user: User, initial_cash: Decimal) -> CashClosure:
         """Abre un nuevo turno de caja."""
         # 1. Verificar si ya tiene una abierta
-        existing = await self.get_active_closure(user.id)
+        existing = await self.get_active_closure(user.id, user.company_id)
         if existing:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Ya tienes una caja abierta. Debes cerrarla antes de abrir una nueva."
             )
+
+        branch_id = await resolve_user_branch_id(self.db, user)
             
         # 2. Crear nueva
         closure = CashClosure(
             company_id=user.company_id,
-            branch_id=user.branch_id if user.branch_id else 1, # Fallback seguro
+            branch_id=branch_id,
             user_id=user.id,
             initial_cash=initial_cash,
             opened_at=datetime.utcnow(),
@@ -64,12 +68,9 @@ class CashService:
         ).where(
             Payment.created_at >= closure.opened_at,
             Payment.company_id == closure.company_id,
-            Payment.user_id == closure.user_id, # Importante: payments should have user_id if we filter by user session
-            # OJO: Payment model actualmente NO tiene user_id explícito, tiene order -> user? 
-            # Revisemos Payment model. Si no tiene user_id, filtramos por aquellos pagos hechos por el usuario o en la sucursal?
-            # En V3 simple: Filtramos por Branch y periodo de tiempo (turnos no solapados en misma sucursal).
-            # O mejor, agregamos user_id a Payment? -> Sería ideal. Por ahora usaremos Branch + Time range.
-             Payment.branch_id == closure.branch_id
+            Payment.user_id == closure.user_id,
+            Payment.branch_id == closure.branch_id,
+            Payment.status == PaymentStatus.COMPLETED
         ).group_by(Payment.method)
         
         # NOTA: Si hay varios cajeros en la misma sucursal al tiempo, esto mezclaria ventas si no filtramos por created_by.
@@ -97,16 +98,25 @@ class CashService:
         return totals
 
     async def close_register(self, 
-                             closure_id: int, 
+                             closure_id: int,
+                             company_id: int,
+                             user_id: int,
                              real_cash: Decimal, 
                              real_card: Decimal, 
                              real_transfer: Decimal,
                              notes: Optional[str] = None) -> CashClosure:
-        """Cierra la caja calculando diferencias."""
+        """Cierra la caja calculando diferencias (validando aislamiento multi-tenant)."""
         
-        closure = await self.db.get(CashClosure, closure_id)
-        if not closure or closure.status != CashClosureStatus.OPEN:
-             raise HTTPException(status_code=400, detail="Caja no encontrada o ya cerrada")
+        stmt = select(CashClosure).where(
+            CashClosure.id == closure_id,
+            CashClosure.company_id == company_id
+        )
+        result = await self.db.execute(stmt)
+        closure = result.scalar_one_or_none()
+        if not closure:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Caja no encontrada")
+        if closure.status != CashClosureStatus.OPEN:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Caja ya cerrada")
              
         # 1. Calcular Esperados
         totals = await self.calculate_current_totals(closure)

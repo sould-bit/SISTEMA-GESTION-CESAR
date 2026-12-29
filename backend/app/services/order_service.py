@@ -9,15 +9,17 @@ from fastapi import HTTPException, status
 from sqlmodel import col
 
 from app.models.order import Order, OrderItem, OrderStatus
+from app.models.branch import Branch
 from app.models.payment import Payment, PaymentStatus
 from app.services.order_counter_service import OrderCounterService
 from app.models.product import Product
-from app.schemas.order import OrderCreate, OrderRead, OrderItemRead, PaymentRead
+from app.schemas.order import OrderCreate, OrderRead, OrderItemRead, PaymentRead, OrderListResponse
 from app.services.print_service import PrintService
 from app.services.inventory_service import InventoryService
 from app.services.recipe_service import RecipeService
-from app.services.notification_service import NotificationService
-from app.models.modifier import ProductModifier, OrderItemModifier
+from app.services.unit_conversion_service import UnitConversionService
+from app.core.events import event_bus, EVENT_ORDER_CREATED
+from app.models.modifier import ProductModifier, ModifierRecipeItem, OrderItemModifier
 from collections import Counter
 from sqlalchemy.orm import selectinload
 
@@ -29,22 +31,29 @@ class OrderService:
         self.counter_service = OrderCounterService(db)
         self.print_service = PrintService(db)
 
-    async def create_order(self, order_data: OrderCreate, company_id: int, user_id: int) -> OrderRead:
+    async def create_order(self, order_data: OrderCreate, company_id: int, user_id: Optional[int]) -> OrderRead:
         """
         Crea un nuevo pedido con validación de stock y precios actuales.
-        Genera número de orden secuencial seguro.
+        Genera número de orden secuencial seguro y mantiene atomicidad transaccional.
         """
         try:
-            # 1. Obtener IDs de productos solicitados
-            product_dict = {item.product_id: item for item in order_data.items}
-            product_ids = list(product_dict.keys())
+            # 0. Validar que la sucursal exista, esté activa y pertenezca a la empresa
+            stmt_branch = select(Branch).where(
+                Branch.id == order_data.branch_id,
+                Branch.company_id == company_id,
+                Branch.is_active == True,
+            )
+            res_branch = await self.db.execute(stmt_branch)
+            if not res_branch.scalar_one_or_none():
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Sucursal no encontrada o no pertenece a la empresa"
+                )
+
+            # 1. Obtener IDs únicos de productos solicitados (preservando líneas duplicadas)
+            product_ids = list({item.product_id for item in order_data.items})
             
-            product_ids = list(product_dict.keys())
-            
-            logger.error(f"DEBUG: create_order params - company_id type: {type(company_id)}, user_id type: {type(user_id)}")
-            logger.error(f"DEBUG: company_id value: {company_id}, user_id value: {user_id}")
-            
-            # 2. Consultar productos en DB (para obtener precio real y validar stock/existencia)
+            # 2. Consultar productos en DB (para obtener precio real y validar existencia)
             stmt = select(Product).where(
                 col(Product.id).in_(product_ids),
                 Product.company_id == company_id,
@@ -65,7 +74,7 @@ class OrderService:
             # Map products by ID for easy access
             db_products = {p.id: p for p in products}
 
-            # 2.1 Obtener y validar Modificadores (si existen en el payload)
+            # 2.1 Obtener y validar Modificadores (incluyendo ingredient_ref para conversión de unidades)
             all_modifier_ids = []
             for item in order_data.items:
                 if item.modifiers:
@@ -76,25 +85,24 @@ class OrderService:
                 stmt_mod = select(ProductModifier).where(
                     col(ProductModifier.id).in_(all_modifier_ids),
                     ProductModifier.company_id == company_id
-                ).options(selectinload(ProductModifier.recipe_items))
+                ).options(
+                    selectinload(ProductModifier.recipe_items).selectinload(ModifierRecipeItem.ingredient_ref)
+                )
                 result_mod = await self.db.execute(stmt_mod)
                 db_modifiers = {m.id: m for m in result_mod.scalars().all()}
                 
-                # Validar existencia simplificada (opcional: lanzar error si falta alguno)
                 missing_mods = set(all_modifier_ids) - set(db_modifiers.keys())
                 if missing_mods:
                     logger.warning(f"⚠️ Modificadores solicitados no encontrados: {missing_mods}")
 
-
-            # 3. Calcular totales y construir items
+            # 3. Calcular totales y construir items (iterando todas las líneas, incluyendo duplicados)
             order_items: List[OrderItem] = []
             subtotal = Decimal("0.00")
             tax_total = Decimal("0.00")
             
-            for pid, user_item in product_dict.items():
+            for user_item in order_data.items:
+                pid = user_item.product_id
                 product = db_products[pid]
-                
-                # TODO: Validar stock disponible aquí si Product tiene manejo de inventario estricto
                 
                 # Precio Base
                 unit_price = product.price
@@ -108,46 +116,21 @@ class OrderService:
                 modifiers_subtotal = Decimal("0.00")
                 
                 if user_item.modifiers:
-                    # Usamos Counter para manejar cantidades (ej: 2x Extra Queso)
                     mod_counts = Counter(user_item.modifiers)
                     for mod_id, mod_qty in mod_counts.items():
                         if mod_id not in db_modifiers:
                             continue
                             
                         mod_obj = db_modifiers[mod_id]
-                        # Precio unitario del modificador * cantidad de veces que se pidió * cantidad de items (OJO: quantity del item afecta?)
-                        # Usualmente: 1 Hamburguesa con Queso ($1) -> Extra $1.
-                        # 2 Hamburguesas con Queso ($1) -> Extra $2.
-                        # El input `modifiers` viene por item. "Este item tiene estos modifiers".
-                        # Si cantidad=2, ¿aplicamos modifiers a CADA una? SÍ, generalmente.
-                        # Si `modifiers` lista trae [ID_QUESO], y quantity item = 2.
-                        # Significa que son 2 hamburguesas, ambas con queso? O es un item global?
-                        # En POS, usualmente seleccionas item -> quantity -> modifiers.
-                        # Si subo quantity a 2, el modifier se duplica.
-                        # ASUMIMOS: La lista `modifiers` aplica a UNA unidad del producto?
-                        # O a la línea completa?
-                        # Estándar: Aplica a la unidad. Si pido 2 Burgers, y agrego Queso, son 2 Quesos.
-                        # Entonces: total_mod_cost = mod_price * mod_qty * quantity
-                        
                         cost_per_unit = mod_obj.extra_price * mod_qty
                         total_mod_cost = cost_per_unit * quantity
                         modifiers_subtotal += total_mod_cost
                         
-                        # Crear ORM
-                        # Ojo: OrderItemModifier se asocia al Item.
-                        # Si el item tiene quantity=2, el OrderItemModifier quantity=?
-                        # Option A: quantity = mod_qty (por unidad)
-                        # Option B: quantity = mod_qty * item_quantity (total)
-                        # DB Definition dice: "quantity: int = Field(default=1)". 
-                        # Vamos a usar TOTAL para reflejar el consumo real en inventario posteriormente si iteramos esto.
-                        # Pero conceptualmente es mejor por unidad. 
-                        # Usemos TOTAL para que `unit_price * quantity` de el total correcto en reportes.
-                        
                         item_modifiers_orm.append(OrderItemModifier(
                             modifier_id=mod_id,
                             unit_price=mod_obj.extra_price,
-                            quantity=mod_qty * int(quantity), # Total absoluto de extras en esta línea
-                            cost_snapshot=Decimal("0.00") # TODO: Calcular costo ingredientes real
+                            quantity=mod_qty * int(quantity),
+                            cost_snapshot=Decimal("0.00")
                         ))
 
                 # Totales de Línea
@@ -161,8 +144,8 @@ class OrderService:
                 item = OrderItem(
                     product_id=pid,
                     quantity=quantity,
-                    unit_price=unit_price, # Precio base unitario del producto
-                    subtotal=line_subtotal, # Incluye modifiers
+                    unit_price=unit_price,
+                    subtotal=line_subtotal,
                     tax_amount=line_tax,
                     notes=user_item.notes,
                     modifiers=item_modifiers_orm 
@@ -172,10 +155,10 @@ class OrderService:
                 subtotal += line_subtotal
                 tax_total += line_tax
             
-            total = subtotal + tax_total
+            delivery_fee = order_data.delivery_fee or Decimal("0.00")
+            total = subtotal + tax_total + delivery_fee
 
             # 4. Obtener Número de Orden Secuencial con prefijo según tipo
-            # M-00001 (Mesa), L-00001 (Llevar), D-00001 (Domicilio)
             order_number = await self.counter_service.get_next_number(
                 company_id=company_id, 
                 branch_id=order_data.branch_id,
@@ -183,29 +166,36 @@ class OrderService:
             )
             logger.info(f"🔢 Número de pedido generado: {order_number}")
 
-            # 5. Inventory & Stock Management integration
+            # 5. Inventory & Stock Management integration (atómico: auto_commit=False)
             inventory_service = InventoryService(self.db)
             recipe_service = RecipeService(self.db)
+            conversion_service = UnitConversionService(self.db)
             
-            # Re-iterate items to process stock deduction
-            # NOTE: We do this before creating the Order in DB to ensure stock exists (if we enforce it)
-            # or we could do it after. Doing it here allows failing early.
-            
-            for pid, user_item in product_dict.items():
+            for user_item in order_data.items:
+                pid = user_item.product_id
                 product = db_products[pid]
                 quantity = user_item.quantity
                 
                 # Check for Recipe
                 recipe = await recipe_service.get_recipe_by_product(pid, company_id)
                 
-                if recipe:
-                    # Deduct Ingredients (FIFO)
+                if recipe and recipe.is_active:
+                    # Deduct Ingredients (FIFO) with unit conversion
                     for recipe_item in recipe.items:
-                        # Use gross_quantity and ingredient_id (UUID)
-                        # We use InventoryService.update_ingredient_stock which handles FIFO
-                        # Quantity to consume = recipe_item.gross_quantity * quantity
-                        
-                        qty_needed = recipe_item.gross_quantity * Decimal(quantity)
+                        qty_raw = float(Decimal(str(recipe_item.gross_quantity)) * Decimal(str(quantity)))
+                        if recipe_item.ingredient and recipe_item.measure_unit and recipe_item.ingredient.base_unit:
+                            try:
+                                qty_in_base = await conversion_service.convert(
+                                    qty_raw, recipe_item.measure_unit, recipe_item.ingredient.base_unit
+                                )
+                            except ValueError as conv_err:
+                                raise HTTPException(
+                                    status_code=status.HTTP_400_BAD_REQUEST,
+                                    detail=f"Error de conversión de unidades en receta '{recipe.name}': {conv_err}"
+                                )
+                            qty_needed = Decimal(str(qty_in_base))
+                        else:
+                            qty_needed = Decimal(str(qty_raw))
                         
                         await inventory_service.update_ingredient_stock(
                             branch_id=order_data.branch_id,
@@ -214,7 +204,8 @@ class OrderService:
                             transaction_type="SALE",
                             user_id=user_id,
                             reference_id=f"ORDER-{order_number}",
-                            reason=f"Sale of {product.name} (Recipe)"
+                            reason=f"Sale of {product.name} (Recipe)",
+                            auto_commit=False
                         )
                 else:
                     # Deduct Product Directly (Legacy / Simple Product)
@@ -222,11 +213,11 @@ class OrderService:
                         branch_id=order_data.branch_id,
                         product_id=pid,
                         quantity_delta=-quantity,
-
                         transaction_type="SALE",
                         user_id=user_id,
                         reference_id=f"ORDER-{order_number}",
-                        reason=f"Sale of {product.name}"
+                        reason=f"Sale of {product.name}",
+                        auto_commit=False
                     )
                 
                 # 5.1 Deduct Stock for Modifiers
@@ -235,14 +226,27 @@ class OrderService:
                     for mod_id, mod_qty in mod_counts.items():
                         if mod_id in db_modifiers:
                             mod_obj = db_modifiers[mod_id]
-                            # Total times modifier applied = items quantity * modifier qty per item
-                            total_mod_applies = quantity * mod_qty
+                            total_mod_applies = Decimal(str(quantity)) * Decimal(str(mod_qty))
                             
                             for mod_recipe_item in mod_obj.recipe_items:
-                                qty_needed_mod = mod_recipe_item.quantity * total_mod_applies
+                                qty_raw_mod = float(Decimal(str(mod_recipe_item.quantity)) * total_mod_applies)
                                 
-                                # Check if it uses Ingredient (UUID) or Product (ID)
                                 if mod_recipe_item.ingredient_id:
+                                    ing_ref = mod_recipe_item.ingredient_ref
+                                    if ing_ref and mod_recipe_item.unit and ing_ref.base_unit:
+                                        try:
+                                            qty_mod_base = await conversion_service.convert(
+                                                qty_raw_mod, mod_recipe_item.unit, ing_ref.base_unit
+                                            )
+                                        except ValueError as conv_err:
+                                            raise HTTPException(
+                                                status_code=status.HTTP_400_BAD_REQUEST,
+                                                detail=f"Error de conversión de unidades en modificador '{mod_obj.name}': {conv_err}"
+                                            )
+                                        qty_needed_mod = Decimal(str(qty_mod_base))
+                                    else:
+                                        qty_needed_mod = Decimal(str(qty_raw_mod))
+
                                     await inventory_service.update_ingredient_stock(
                                         branch_id=order_data.branch_id,
                                         ingredient_id=mod_recipe_item.ingredient_id,
@@ -250,18 +254,19 @@ class OrderService:
                                         transaction_type="SALE",
                                         user_id=user_id,
                                         reference_id=f"ORDER-{order_number}",
-                                        reason=f"Extra {mod_obj.name} (Modifier Ing)"
+                                        reason=f"Extra {mod_obj.name} (Modifier Ing)",
+                                        auto_commit=False
                                     )
                                 elif mod_recipe_item.ingredient_product_id:
-                                    # Legacy Product-based modifier
                                     await inventory_service.update_stock(
                                         branch_id=order_data.branch_id,
                                         product_id=mod_recipe_item.ingredient_product_id,
-                                        quantity_delta=-qty_needed_mod,
+                                        quantity_delta=-Decimal(str(qty_raw_mod)),
                                         transaction_type="SALE",
                                         user_id=user_id,
                                         reference_id=f"ORDER-{order_number}",
-                                        reason=f"Extra {mod_obj.name} (Modifier Prod)"
+                                        reason=f"Extra {mod_obj.name} (Modifier Prod)",
+                                        auto_commit=False
                                     )
 
             # 6. Crear la Orden (Cabecera)
@@ -278,8 +283,9 @@ class OrderService:
                 # CRM (V5.0)
                 customer_id=order_data.customer_id,
                 delivery_type=order_data.delivery_type,
-                delivery_address=order_data.delivery_address, # Snapshot
-                delivery_notes=order_data.delivery_notes
+                delivery_address=order_data.delivery_address,
+                delivery_notes=order_data.delivery_notes,
+                delivery_fee=delivery_fee,
             )
             
             # Asociar items
@@ -335,23 +341,25 @@ class OrderService:
                 # No fallamos el pedido si falla la impresión, solo logueamos
                 logger.error(f"⚠️ Error al enviar a impresión: {e}")
 
-            # 11. Trigger WebSocket Events (Async)
-            # Convert to dict for JSON serialization
+            # 11. Publicar evento de dominio (desacoplado de notificaciones/KDS)
             try:
-                # Basic sync to dict for WS (or use schema dump)
-                # refreshed_order is ORM model, need schema or dict
-                # We used _build_order_response to return, let's use that data
                 response_schema = self._build_order_response(refreshed_order)
                 order_dict = response_schema.model_dump(mode='json')
-
-                await NotificationService.notify_order_created(order_dict, company_id)
-                await NotificationService.notify_kitchen(order_dict, order_data.branch_id)
+                await event_bus.publish(
+                    EVENT_ORDER_CREATED,
+                    {
+                        "order": order_dict,
+                        "company_id": company_id,
+                        "branch_id": order_data.branch_id,
+                    },
+                )
             except Exception as e:
-                logger.error(f"⚠️ Error al enviar notificación WS: {e}")
+                logger.error(f"⚠️ Error al publicar evento {EVENT_ORDER_CREATED}: {e}")
 
             return self._build_order_response(refreshed_order)
 
         except HTTPException:
+            await self.db.rollback()
             raise
         except Exception as e:
             await self.db.rollback()
@@ -361,6 +369,55 @@ class OrderService:
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="Error interno al procesar el pedido"
             )
+
+    async def list_orders(
+        self,
+        company_id: int,
+        branch_id: Optional[int] = None,
+        status_filter: Optional[OrderStatus] = None,
+        delivery_type: Optional[str] = None,
+        date_from: Optional[datetime] = None,
+        date_to: Optional[datetime] = None,
+        search: Optional[str] = None,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> OrderListResponse:
+        """Lista pedidos paginados y filtrables con aislamiento multi-tenant."""
+        filters = [Order.company_id == company_id]
+        if branch_id is not None:
+            filters.append(Order.branch_id == branch_id)
+        if status_filter is not None:
+            filters.append(Order.status == status_filter)
+        if delivery_type:
+            filters.append(Order.delivery_type == delivery_type)
+        if date_from is not None:
+            filters.append(Order.created_at >= date_from)
+        if date_to is not None:
+            filters.append(Order.created_at <= date_to)
+        if search:
+            filters.append(col(Order.order_number).ilike(f"%{search.strip()}%"))
+
+        count_stmt = select(func.count(Order.id)).where(*filters)
+        total = (await self.db.execute(count_stmt)).scalar() or 0
+
+        stmt = (
+            select(Order)
+            .where(*filters)
+            .options(
+                selectinload(Order.items).selectinload(OrderItem.product),
+                selectinload(Order.payments),
+            )
+            .order_by(Order.created_at.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        orders = (await self.db.execute(stmt)).scalars().all()
+        return OrderListResponse(
+            items=[self._build_order_response(o) for o in orders],
+            total=total,
+            page=page,
+            page_size=page_size,
+        )
 
     async def get_order(self, order_id: int, company_id: int) -> OrderRead:
         from sqlalchemy.orm import selectinload

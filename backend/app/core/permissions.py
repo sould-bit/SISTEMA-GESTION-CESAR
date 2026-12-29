@@ -19,6 +19,7 @@ Uso:
         ...
 """
 
+import logging
 from functools import wraps
 from typing import List, Callable, Optional, TypeVar, ParamSpec
 from fastapi import HTTPException, status, Depends
@@ -28,6 +29,8 @@ from app.models import User
 from app.services.permission_service import PermissionService
 from app.database import get_session
 from app.dependencies import get_current_user
+
+logger = logging.getLogger(__name__)
 
 # Type hints para preservar firmas de función
 P = ParamSpec('P')
@@ -61,8 +64,8 @@ def require_permission(permission_code: str):
     def decorator(func: Callable[P, R]) -> Callable[P, R]:
         @wraps(func)
         async def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            # Extraer current_user de kwargs
-            current_user = kwargs.get('current_user')
+            # Extraer current_user (o user) de kwargs
+            current_user = kwargs.get('current_user') or kwargs.get('user')
 
             # Validar que el usuario esté autenticado
             if not current_user:
@@ -80,9 +83,8 @@ def require_permission(permission_code: str):
                 )
 
             # Verificar permiso
-            print(f"DEBUG: Creando PermissionService con sesión {id(session)}")
+            logger.debug(f"Creando PermissionService con sesión {id(session)} para permiso {permission_code}")
             permission_service = PermissionService(session)
-            print(f"DEBUG: Llamando a check_permission para {permission_code}")
             has_permission = await permission_service.check_permission(
                 user_id=current_user.id,
                 permission_code=permission_code,
@@ -109,8 +111,8 @@ def require_any_permission(permission_codes: List[str]):
     def decorator(func: Callable[P, R]) -> Callable[P, R]:
         @wraps(func)
         async def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            # Extraer current_user
-            current_user = kwargs.get('current_user')
+            # Extraer current_user (o user)
+            current_user = kwargs.get('current_user') or kwargs.get('user')
             if not current_user:
                 raise HTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,
@@ -154,8 +156,8 @@ def require_all_permissions(permission_codes: List[str]):
     def decorator(func: Callable[P, R]) -> Callable[P, R]:
         @wraps(func)
         async def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            # Extraer current_user
-            current_user = kwargs.get('current_user')
+            # Extraer current_user (o user)
+            current_user = kwargs.get('current_user') or kwargs.get('user')
             if not current_user:
                 raise HTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,

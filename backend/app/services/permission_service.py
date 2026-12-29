@@ -26,8 +26,7 @@ class PermissionService:
     def __init__(self, session: AsyncSession):
         self.session = session
         self.logger = get_rbac_logger("app.permissions")
-        # self.cache = get_rbac_cache()  # Cache Redis para permisos
-        self.cache = None
+        self.cache = get_rbac_cache()
     
     async def check_permission(
         self,
@@ -52,9 +51,14 @@ class PermissionService:
         start_time = datetime.utcnow()
 
         try:
-            # Intentar obtener desde cache primero
-            # cached_permissions = await self.cache.get_user_permissions(user_id, company_id)
+            # Intentar obtener desde cache primero (fallback silencioso si Redis no responde)
             cached_permissions = None
+            if self.cache:
+                try:
+                    cached_permissions = await self.cache.get_user_permissions(user_id, company_id)
+                except Exception as cache_err:
+                    self.logger.debug(f"Redis cache unavailable on get_user_permissions: {cache_err}")
+                    cached_permissions = None
 
             if cached_permissions is not None:
                 # Cache hit
@@ -85,7 +89,7 @@ class PermissionService:
                 return has_permission
 
             # Cache miss - obtener desde base de datos
-            print(f"DEBUG: PermissionService.check_permission: Cache miss, llamando a get_user_permissions")
+            self.logger.debug(f"PermissionService.check_permission: Cache miss para user_id={user_id}, permiso={permission_code}")
             user_permissions = await self.get_user_permissions(user_id, company_id)
             permission_codes = [p.code for p in user_permissions]
             has_permission = permission_code in permission_codes
@@ -103,7 +107,10 @@ class PermissionService:
 
             # Cachear los permisos para futuras consultas (si cache está disponible)
             if self.cache:
-                await self.cache.set_user_permissions(user_id, company_id, permission_codes)
+                try:
+                    await self.cache.set_user_permissions(user_id, company_id, permission_codes)
+                except Exception as cache_err:
+                    self.logger.debug(f"Redis cache unavailable on set_user_permissions: {cache_err}")
 
             self.logger.debug(
                 f"Permisos guardados en cache para usuario {user_id}",

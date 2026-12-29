@@ -1,15 +1,19 @@
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlmodel import Session
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+from sqlmodel import select
 from datetime import datetime
 from decimal import Decimal
 from pydantic import BaseModel
 
 from app.database import get_session
 from app.models.user import User
+from app.models.product import Product
 from app.models.inventory import Inventory, InventoryTransaction
 from app.auth_deps import get_current_user
 from app.core.permissions import require_permission
+from app.core.branch_access import validate_branch_access
 from app.services.inventory_service import InventoryService
 
 router = APIRouter(prefix="/inventory", tags=["inventory"])
@@ -44,27 +48,22 @@ class InventoryResponse(BaseModel):
 async def list_branch_inventory(
     branch_id: int,
     current_user: User = Depends(get_current_user),
-    session: Session = Depends(get_session)
+    session: AsyncSession = Depends(get_session)
 ):
     """Listar inventario de una sucursal"""
-    # TODO: Validar acceso del usuario a la sucursal (Middleware o check manual)
+    await validate_branch_access(branch_id, current_user, session)
     
-    # Por ahora hacemos query manual para join con producto
-    # En futuro servicio podria devolver DTOs
-    statement = select(Inventory).where(Inventory.branch_id == branch_id)
-    result = await session.exec(statement)
-    inventory_items = result.all()
+    statement = (
+        select(Inventory)
+        .options(selectinload(Inventory.product))
+        .where(Inventory.branch_id == branch_id)
+    )
+    result = await session.execute(statement)
+    inventory_items = result.scalars().all()
     
     response = []
     for item in inventory_items:
-        # Lazy load product name needs special handling in async
-        # We should probably eager load product in query
-        # For now, let's just try to access if loaded, or query separately if needed.
-        # Ideally: statement.options(selectinload(Inventory.product))
-        
-        # NOTE: Async relationships might trigger MissingGreenlet if not careful.
-        # But let's assume loose coupling for now. If failure, we will fix with selectinload.
-        product_name = "Producto (ID: " + str(item.product_id) + ")" # Placeholder safe
+        product_name = item.product.name if item.product else f"Producto (ID: {item.product_id})"
         
         response.append(InventoryResponse(
             id=item.id,
@@ -83,9 +82,20 @@ async def list_branch_inventory(
 async def adjust_stock(
     adjustment: StockAdjustmentRequest,
     current_user: User = Depends(get_current_user),
-    session: Session = Depends(get_session)
+    session: AsyncSession = Depends(get_session)
 ):
     """Realizar ajuste manual de stock"""
+    await validate_branch_access(adjustment.branch_id, current_user, session)
+
+    prod_res = await session.execute(
+        select(Product).where(
+            Product.id == adjustment.product_id,
+            Product.company_id == current_user.company_id,
+        )
+    )
+    if not prod_res.scalar_one_or_none():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Producto no encontrado")
+
     service = InventoryService(session)
     
     try:
@@ -99,6 +109,8 @@ async def adjust_stock(
             reason=adjustment.reason
         )
         return {"status": "success", "new_stock": inventory.stock, "message": "Ajuste realizado"}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -106,10 +118,11 @@ async def adjust_stock(
 @require_permission("inventory.read")
 async def get_low_stock(
     branch_id: int,
-    session: Session = Depends(get_session),
+    session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user)
 ):
     """Obtener productos con stock bajo"""
+    await validate_branch_access(branch_id, current_user, session)
     service = InventoryService(session)
     alerts = await service.get_low_stock_alerts(branch_id)
     return alerts

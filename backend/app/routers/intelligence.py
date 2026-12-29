@@ -1,11 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import List
+from typing import List, Optional
 from pydantic import BaseModel
 import uuid
 
 from app.database import get_session
 from app.auth_deps import get_current_user
+from app.core.permissions import require_permission
+from app.core.branch_access import resolve_user_branch_id
 from app.models.user import User
 from app.services.recipe_analytics_service import RecipeAnalyticsService
 from app.models.recipe import Recipe
@@ -27,24 +29,26 @@ class CalibrationRequest(BaseModel):
     items: List[CalibrationItem]
 
 @router.get("/recipe-efficiency/{recipe_id}")
+@require_permission("reports.sales")
 async def get_recipe_efficiency(
     recipe_id: uuid.UUID,
+    branch_id: Optional[int] = None,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
     service = RecipeAnalyticsService(session)
-    # Use user's branch for analysis? Or Company aggregate?
-    # Usually analysis is per branch or global. 
-    # Let's default to user's branch if available, else first branch.
-    branch_id = current_user.branch_id or 1
+    resolved_branch_id = await resolve_user_branch_id(session, current_user, branch_id)
     
-    recommendation = await service.get_recipe_recommendation(recipe_id, branch_id)
+    recommendation = await service.get_recipe_recommendation(
+        recipe_id, resolved_branch_id, company_id=current_user.company_id
+    )
     if not recommendation:
         raise HTTPException(status_code=404, detail="Recipe not found")
         
     return recommendation
 
 @router.post("/calibrate-recipe/{recipe_id}")
+@require_permission("products.update")
 async def calibrate_recipe(
     recipe_id: uuid.UUID,
     data: CalibrationRequest,

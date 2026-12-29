@@ -1,30 +1,58 @@
 from celery import shared_task
 import logging
 import asyncio
-from app.database import async_session
+from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import NullPool
+from app.config import settings
 from app.services.print_service import PrintService
 
 logger = logging.getLogger(__name__)
 
+
+async def _run_with_fresh_session(coro_fn):
+    """
+    Crea un AsyncEngine con NullPool y una AsyncSession dedicados al event loop
+    de esta invocación de Celery, evitando errores 'Future attached to a different loop'.
+    """
+    db_url = settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://")
+    task_engine = create_async_engine(db_url, poolclass=NullPool, echo=False)
+    task_session_maker = sessionmaker(
+        bind=task_engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+    )
+    try:
+        async with task_session_maker() as session:
+            try:
+                result = await coro_fn(session)
+                await session.commit()
+                return result
+            except Exception:
+                await session.rollback()
+                raise
+    finally:
+        await task_engine.dispose()
+
+
 async def process_print_job_async(job_id: int):
-    """
-    Wrapper asíncrono para ejecutar la lógica de servicio
-    dentro de la tarea síncrona de Celery.
-    """
-    async with async_session() as session:
+    """Wrapper asíncrono con sesión aislada por event loop para Celery."""
+    async def _run(session: AsyncSession):
         service = PrintService(session)
         await service.process_print_job(job_id)
+
+    await _run_with_fresh_session(_run)
+
 
 @shared_task(name="print_order_task")
 def print_order_task(job_id: int):
     """
     Tarea de Celery para procesar trabajos de impresión.
-    Ejecuta el servicio asíncrono en un event loop.
+    Ejecuta el servicio asíncrono en un event loop limpio.
     """
     logger.info(f"⚡ CELERY: Iniciando tarea para Job ID {job_id}")
     
     try:
-        # Ejecutar lógica asíncrona
         asyncio.run(process_print_job_async(job_id))
         return {"status": "success", "job_id": job_id}
         
@@ -38,12 +66,10 @@ def print_order_task(job_id: int):
 # ============================================================
 
 async def deduct_inventory_async(branch_id: int, product_id: int, quantity: int, user_id: int, order_id: str):
-    """
-    Wrapper asíncrono para la deducción de inventario basada en recetas.
-    """
+    """Wrapper asíncrono con sesión aislada por event loop para Celery."""
     from app.services.inventory_service import InventoryService
-    
-    async with async_session() as session:
+
+    async def _run(session: AsyncSession):
         service = InventoryService(session)
         await service.process_recipe_deduction(
             branch_id=branch_id,
@@ -52,6 +78,8 @@ async def deduct_inventory_async(branch_id: int, product_id: int, quantity: int,
             user_id=user_id,
             reference_id=order_id
         )
+
+    await _run_with_fresh_session(_run)
 
 
 @shared_task(name="deduct_inventory_from_order_task")

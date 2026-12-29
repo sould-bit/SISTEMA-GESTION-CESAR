@@ -5,6 +5,7 @@ from fastapi import FastAPI, Depends, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import select, Session, SQLModel
 from .database import get_session, engine
+from .auth_deps import get_current_user
 from .models import User, Company, Branch, Subscription # importar modelos para que  SQLMODEL  los detecte
 from app.routers import (
     auth,
@@ -30,10 +31,12 @@ from app.routers import (
     inventory_count,
     intelligence,
     users,
-    branches
+    branches,
+    modules
 )
 from fastapi.staticfiles import StaticFiles
 from .core.websockets import sio # Import Socket.IO server
+from .core.event_handlers import register_default_event_handlers
 import socketio
 from app.core.exceptions import RBACException, create_rbac_exception_handler
 from fastapi.exceptions import RequestValidationError
@@ -90,6 +93,11 @@ app.include_router(inventory_count.router)
 app.include_router(intelligence.router)
 app.include_router(users.router)
 app.include_router(branches.router)
+app.include_router(modules.router)
+
+# Mount Socket.IO server for real-time updates
+sio_asgi_app = socketio.ASGIApp(sio, socketio_path="")
+app.mount("/socket.io", sio_asgi_app)
 
 # Mount static files
 app.mount("/static", StaticFiles(directory="static"), name="static")
@@ -99,16 +107,17 @@ app.add_exception_handler(RBACException, create_rbac_exception_handler())
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
-    """Log validation errors for easier debugging."""
+    """Log validation errors for easier debugging without echoing sensitive bodies."""
     logger.error(f"❌ Validation Error on {request.url.path}: {exc.errors()}")
     return JSONResponse(
         status_code=422,
-        content={"detail": exc.errors(), "body": exc.body},
+        content={"detail": exc.errors()},
     )
 
 @app.on_event("startup")
 async def on_startup():
     """Inicialización de la aplicación."""
+    register_default_event_handlers()
     logger.info(
         "Aplicación iniciada - Sistema RBAC Avanzado",
         extra={
@@ -162,10 +171,17 @@ def health_check():
     return {"status": "ok"}
 
 @app.get("/bd-test")
-async def test_database(session = Depends(get_session)):
-    """prueba de la conexión bd """
+async def test_database(
+    session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """prueba de la conexión bd (requiere autenticación)"""
     try:
         await session.execute(select(1))
         return {"status": "ok", "message": "Conexión a BD exitosa"}
     except Exception as e:
-        return {"status": "error", "message": str(e)}
+        logger.error(f"Error de conexión a base de datos: {e}")
+        return JSONResponse(
+            status_code=503,
+            content={"status": "error", "message": "Error de conexión a base de datos"},
+        )

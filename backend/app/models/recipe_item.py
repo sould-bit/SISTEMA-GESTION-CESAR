@@ -74,8 +74,8 @@ class RecipeItem(SQLModel, table=True):
         Returns:
             Calculated cost for this item
         """
-        # Apply yield factor to get net quantity
+        # Apply yield factor to get net usable quantity
         self.net_quantity = self.gross_quantity * Decimal(str(yield_factor))
-        # Calculate cost based on net usage
-        self.calculated_cost = self.net_quantity * ingredient_cost
+        # Cost is based on gross quantity withdrawn from storage (yield loss increases real cost per usable unit)
+        self.calculated_cost = self.gross_quantity * ingredient_cost
         return self.calculated_cost

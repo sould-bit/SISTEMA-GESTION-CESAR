@@ -145,6 +145,57 @@ def get_effective_branch_id(
     return None  # Consultar todas
 
 
+async def resolve_user_branch_id(
+    session: AsyncSession,
+    user: User,
+    requested_branch_id: Optional[int] = None,
+) -> int:
+    """
+    Resuelve y valida el branch_id efectivo para operaciones que requieren sucursal.
+    Elimina fallbacks inseguros a branch_id=1.
+    """
+    if requested_branch_id is not None:
+        branch = await validate_branch_access(requested_branch_id, user, session)
+        return branch.id
+
+    if user.branch_id is not None:
+        branch = await validate_branch_access(user.branch_id, user, session)
+        return branch.id
+
+    # Usuario con acceso global: buscar sucursal principal o primera activa de su empresa
+    stmt_main = (
+        select(Branch)
+        .where(
+            Branch.company_id == user.company_id,
+            Branch.is_active == True,
+            Branch.is_main == True,
+        )
+        .order_by(Branch.id.asc())
+    )
+    res_main = await session.execute(stmt_main)
+    branch = res_main.scalars().first()
+
+    if not branch:
+        stmt_first = (
+            select(Branch)
+            .where(
+                Branch.company_id == user.company_id,
+                Branch.is_active == True,
+            )
+            .order_by(Branch.id.asc())
+        )
+        res_first = await session.execute(stmt_first)
+        branch = res_first.scalars().first()
+
+    if not branch:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No hay sucursales activas configuradas para esta empresa",
+        )
+
+    return branch.id
+
+
 def require_branch_access(func: Callable) -> Callable:
     """
     Decorador que inyecta validación de acceso a sucursal.

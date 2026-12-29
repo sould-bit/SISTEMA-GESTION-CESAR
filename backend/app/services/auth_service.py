@@ -14,7 +14,7 @@ Principios de seguridad:
 - ✅ Logging: Auditoría completa de accesos
 """
 
-from datetime import timedelta
+from datetime import timedelta, datetime, timezone
 from typing import Optional, Dict, Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
@@ -25,6 +25,7 @@ from app.models.user import User
 from app.models.company import Company
 from app.schemas.auth import LoginRequest, Token, UserResponse, TokenVerification, LoginResponse, CompanyOption
 from app.utils.security import verify_password, create_access_token, create_refresh_token, decode_access_token
+from app.core.redis import revoke_token, is_token_revoked
 from app.config import settings
 from app.services.audit_service import AuditService
 from app.models.audit_log import AuditAction
@@ -84,7 +85,7 @@ class AuthService:
             # Nota: Esto mitiga enumeración de usuarios porque siempre verificamos el pass
             # antes de confirmar que el usuario existe en alguna empresa.
             for user in users:
-                if verify_password(login_data.password, user.hashed_password):
+                if await run_in_executor(verify_password, login_data.password, user.hashed_password):
                     # Verificar también que la empresa esté activa
                     if user.company and user.company.is_active:
                         valid_users.append(user)
@@ -251,19 +252,111 @@ class AuthService:
         logger.info(f"✅ Token refrescado para: {user.username}")
         return token
 
-    async def logout_user(self, user: User) -> Dict[str, str]:
+    async def refresh_from_refresh_token(self, refresh_token: str) -> Token:
+        """Emite nuevos tokens validando un refresh_token."""
+        from sqlalchemy.orm import selectinload
+
+        payload = decode_access_token(refresh_token)
+        if not payload or payload.get("type") != "refresh":
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Refresh token inválido o expirado",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+        jti = payload.get("jti")
+        if jti and await is_token_revoked(jti):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Refresh token revocado",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+        user_id = payload.get("user_id")
+        if not user_id:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Refresh token inválido",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+        stmt = (
+            select(User)
+            .where(User.id == user_id, User.is_active == True)
+            .options(selectinload(User.company), selectinload(User.user_role))
+        )
+        result = await self.db.execute(stmt)
+        user = result.scalar_one_or_none()
+        if not user or not user.company or not user.company.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Usuario o empresa inactiva",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+        token = await self._generate_user_token(user)
+        logger.info(f"✅ Token refrescado vía refresh_token para: {user.username}")
+        return token
+
+    async def refresh_from_access_token(self, access_token: str) -> Token:
+        """Fallback compatible: renueva tokens desde un access token vigente."""
+        from sqlalchemy.orm import selectinload
+
+        payload = decode_access_token(access_token)
+        if not payload or payload.get("type") in {"refresh", "customer"}:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Credenciales inválidas o token expirado",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+        jti = payload.get("jti")
+        if jti and await is_token_revoked(jti):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Token revocado",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+        user_id = payload.get("user_id")
+        if not user_id:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Credenciales inválidas o token expirado",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+        stmt = (
+            select(User)
+            .where(User.id == user_id, User.is_active == True)
+            .options(selectinload(User.company), selectinload(User.user_role))
+        )
+        result = await self.db.execute(stmt)
+        user = result.scalar_one_or_none()
+        if not user or not user.company or not user.company.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Usuario o empresa inactiva",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+        token = await self._generate_user_token(user)
+        logger.info(f"✅ Token refrescado para: {user.username}")
+        return token
+
+    async def logout_user(self, user: User, token: Optional[str] = None) -> Dict[str, str]:
         """
         🚪 PROCESAR LOGOUT DEL USUARIO
 
-        En JWT stateless, el logout es principalmente del lado del cliente,
-        pero podemos usar esto para logging/auditoría.
-
-        Args:
-            user: Usuario que está cerrando sesión
-
-        Returns:
-            dict: Confirmación de logout
+        Revoca el token actual en Redis (si está disponible) y registra auditoría.
         """
+        if token:
+            payload = decode_access_token(token)
+            if payload and payload.get("jti") and payload.get("exp"):
+                remaining = int(payload["exp"] - datetime.now(timezone.utc).timestamp())
+                if remaining > 0:
+                    await revoke_token(payload["jti"], remaining)
+
         # Auditoría - Logout
         audit_service = AuditService(self.db)
         await audit_service.log_simple(
@@ -277,7 +370,7 @@ class AuthService:
         logger.info(f"👋 Logout: {user.username}")
         return {
             "message": "Logout exitoso",
-            "detail": "Elimina el token del cliente"
+            "detail": "Token revocado y sesión cerrada"
         }
 
     # ==================== MÉTODOS PRIVADOS ====================

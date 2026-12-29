@@ -9,6 +9,11 @@ class Token(BaseModel):
     refresh_token: str
     token_type: str
 
+
+class RefreshTokenRequest(BaseModel):
+    """Body opcional para renovar tokens usando refresh_token."""
+    refresh_token: Optional[str] = None
+
 class TokenData(BaseModel):
     """
     Datos contenidos del token JWT.

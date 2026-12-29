@@ -1,38 +1,53 @@
-# Backend
+# Python / Backend
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
 .Python
-.v
-/
 venv/
-.env
-*.log
+.venv/
 instance/
 .pytest_cache/
-/docuemntos de desarrollo
-./docuemntos de desarrollo
-C:\Users\jp151\lab\el_rincon\SISTEMA-GESTION-CESAR\docuemntos de desarrollo
-# Frontend
+backend/.coverage
+.coverage
+
+# Environment / Secrets
+.env
+backend/.env
+frontend/.env
+**/.env
+.env.*
+!.env.example
+!backend/.env.example
+!frontend/.env.example
+
+# Frontend / Node
+frontend/node_modules/
+frontend/dist/
+frontend/dist-ssr/
+frontend/.vite/
 node_modules/
 dist/
 dist-ssr/
 *.local
-..local
-..production
 
-# IDEs
+# Logs & Temp Artifacts
+*.log
+test_output*.txt
+tracing_*.csv
+tracing_*.txt
+batches_*.csv
+final_trace.csv
+
+# IDEs & OS
 .vscode/
 .idea/
+.sf/
 *.swp
 *.swo
 *~
-
-# OS
 .DS_Store
 Thumbs.db
-
 temp_category.json
 temp_login.json
 testsprite_tests/tmp/config.json

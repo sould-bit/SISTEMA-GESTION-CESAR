@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_session
 from app.auth_deps import get_current_user
+from app.core.permissions import require_permission
 from app.models.user import User
 from app.services.ticket_service import TicketService
 
@@ -23,6 +24,7 @@ router = APIRouter(prefix="/tickets", tags=["Tickets"])
 
 
 @router.get("/order/{order_id}/receipt.pdf")
+@require_permission("orders.read")
 async def download_receipt_ticket(
     order_id: int,
     db: AsyncSession = Depends(get_session),
@@ -66,6 +68,7 @@ async def download_receipt_ticket(
 
 
 @router.get("/order/{order_id}/kitchen.pdf")
+@require_permission("orders.read")
 async def download_kitchen_ticket(
     order_id: int,
     db: AsyncSession = Depends(get_session),

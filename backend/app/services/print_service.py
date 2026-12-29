@@ -73,7 +73,7 @@ class PrintService:
         # 2. Marcar como PROCESSING
         job.status = PrintJobStatus.PROCESSING
         job.attempts += 1
-        job.updated_at = datetime.utcnow()
+        job.updated_at = datetime.now(timezone.utc)
         await self.db.commit()
 
         try:
@@ -85,7 +85,7 @@ class PrintService:
             
             # 4. Marcar como COMPLETED
             job.status = PrintJobStatus.COMPLETED
-            job.updated_at = datetime.utcnow()
+            job.updated_at = datetime.now(timezone.utc)
             await self.db.commit()
             
             # Report Success to Circuit Breaker
@@ -99,7 +99,7 @@ class PrintService:
             logger.error(f"❌ Error procesando PrintJob {job_id}: {e}")
             job.status = PrintJobStatus.FAILED
             job.last_error = str(e)
-            job.updated_at = datetime.utcnow()
+            job.updated_at = datetime.now(timezone.utc)
             await self.db.commit()
             
             # Report Failure to Circuit Breaker (only on real exceptions, not business logic errors if handled differently)

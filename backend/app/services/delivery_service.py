@@ -26,8 +26,10 @@ from fastapi import HTTPException, status
 
 from app.models.order import Order, OrderStatus
 from app.models.user import User
+from app.models.branch import Branch
 from app.models.delivery_shift import DeliveryShift
-from app.models.payment import Payment, PaymentMethod
+from app.models.payment import Payment, PaymentMethod, PaymentStatus
+from app.services.order_state_machine import OrderStateMachine
 
 logger = logging.getLogger(__name__)
 
@@ -62,10 +64,10 @@ class DeliveryService:
         Returns:
             Lista de usuarios con rol domiciliario
         """
-        # Buscar usuarios con rol Domiciliario
+        # Buscar usuarios con rol Domiciliario / Repartidor
         query = (
             select(User)
-            .options(selectinload(User.role))
+            .options(selectinload(User.user_role))
             .where(
                 User.company_id == company_id,
                 User.is_active == True
@@ -79,8 +81,13 @@ class DeliveryService:
         result = await self.db.execute(query)
         users = result.scalars().all()
         
-        # Filtrar por rol "Domiciliario"
-        drivers = [u for u in users if u.role and u.role.name.lower() == "domiciliario"]
+        # Filtrar por rol delivery / repartidor / domiciliario
+        driver_role_names = {"domiciliario", "repartidor", "delivery"}
+        drivers = [
+            u for u in users
+            if (u.user_role and (u.user_role.code.lower() == "delivery" or u.user_role.name.lower() in driver_role_names))
+            or (u.role and u.role.lower() in driver_role_names)
+        ]
         
         logger.info(f"📦 Encontrados {len(drivers)} domiciliarios para company {company_id}")
         return drivers
@@ -222,12 +229,14 @@ class DeliveryService:
                 detail="Debe marcar el pedido como 'recogido' antes de entregarlo"
             )
         
-        # Cambiar estado a DELIVERED
-        order.status = OrderStatus.DELIVERED
+        # Cambiar estado a DELIVERED vía OrderStateMachine (incluye auditoría y RBAC)
+        driver = await self.db.get(User, driver_id)
         order.delivered_at = datetime.utcnow()
         order.updated_at = datetime.utcnow()
-        
-        await self.db.commit()
+        self.db.add(order)
+
+        machine = OrderStateMachine(self.db)
+        await machine.transition(order, OrderStatus.DELIVERED, user=driver)
         await self.db.refresh(order)
         
         logger.info(f"✅ Pedido {order.order_number} ENTREGADO")
@@ -315,6 +324,20 @@ class DeliveryService:
         Returns:
             DeliveryShift creado
         """
+        # Validar que la sucursal exista, esté activa y pertenezca a la empresa
+        branch_res = await self.db.execute(
+            select(Branch).where(
+                Branch.id == branch_id,
+                Branch.company_id == company_id,
+                Branch.is_active == True
+            )
+        )
+        if not branch_res.scalar_one_or_none():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Sucursal no encontrada o inactiva"
+            )
+
         # Verificar que no tenga turno activo
         existing_shift = await self.get_active_shift(driver_id, company_id)
         if existing_shift:
@@ -403,11 +426,12 @@ class DeliveryService:
             )
         
         # 2. Calcular estadísticas del turno
-        # Pedidos entregados durante este turno
+        # Pedidos entregados durante este turno (aislado por company_id)
         delivered_orders = await self.db.execute(
             select(Order)
             .options(selectinload(Order.payments))
             .where(
+                Order.company_id == company_id,
                 Order.delivery_person_id == driver_id,
                 Order.delivered_at >= shift.started_at,
                 Order.status == OrderStatus.DELIVERED
@@ -416,13 +440,13 @@ class DeliveryService:
         orders = delivered_orders.scalars().all()
         
         total_delivered = len(orders)
-        total_earnings = sum(o.total for o in orders)
+        total_earnings = sum((o.total for o in orders), Decimal("0.00"))
         
-        # Calcular efectivo esperado (solo pedidos pagados en efectivo)
+        # Calcular efectivo esperado (solo pagos COMPLETED en efectivo)
         expected_cash = Decimal("0.00")
         for order in orders:
             for payment in order.payments:
-                if payment.method == PaymentMethod.CASH:
+                if payment.method == PaymentMethod.CASH and payment.status == PaymentStatus.COMPLETED:
                     expected_cash += payment.amount
         
         # 3. Actualizar turno

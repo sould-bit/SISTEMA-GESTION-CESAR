@@ -33,6 +33,10 @@ DEFAULT_PERMISSIONS = [
     {"category": "orders", "code": "orders.read", "name": "Ver pedidos", "resource": "orders", "action": "read"},
     {"category": "orders", "code": "orders.update", "name": "Actualizar pedidos", "resource": "orders", "action": "update"},
     {"category": "orders", "code": "orders.cancel", "name": "Cancelar pedidos", "resource": "orders", "action": "cancel"},
+    {"category": "orders", "code": "customers.read", "name": "Ver clientes", "resource": "customers", "action": "read"},
+    {"category": "orders", "code": "customers.create", "name": "Crear clientes", "resource": "customers", "action": "create"},
+    {"category": "orders", "code": "delivery.read", "name": "Ver domicilios", "resource": "delivery", "action": "read"},
+    {"category": "orders", "code": "delivery.manage", "name": "Gestionar domicilios", "resource": "delivery", "action": "manage"},
     # Inventario
     {"category": "inventory", "code": "inventory.read", "name": "Ver inventario", "resource": "inventory", "action": "read"},
     {"category": "inventory", "code": "inventory.adjust", "name": "Ajustar inventario", "resource": "inventory", "action": "adjust"},
@@ -60,6 +64,9 @@ DEFAULT_PERMISSIONS = [
     {"category": "admin", "code": "permissions.update", "name": "Asignar permisos", "resource": "permissions", "action": "update"},
     {"category": "admin", "code": "categories.read", "name": "Ver categorías", "resource": "categories", "action": "read"},
     {"category": "admin", "code": "categories.create", "name": "Crear categorías", "resource": "categories", "action": "create"},
+    {"category": "admin", "code": "categories.update", "name": "Editar categorías", "resource": "categories", "action": "update"},
+    {"category": "admin", "code": "categories.delete", "name": "Eliminar categorías", "resource": "categories", "action": "delete"},
+    {"category": "admin", "code": "audit.read", "name": "Ver auditoría", "resource": "audit", "action": "read"},
     # Sucursales
     {"category": "branches", "code": "branches.read", "name": "Ver sucursales", "resource": "branches", "action": "read"},
     {"category": "branches", "code": "branches.create", "name": "Crear sucursales", "resource": "branches", "action": "create"},
@@ -112,18 +119,24 @@ DEFAULT_ROLES = [
 DEFAULT_ROLE_PERMISSIONS_MAP = {
     "admin": ["*"],
     "manager": [
-        "products.*", "orders.*", "inventory.*", "cash.*", "reports.*", "users.read", "branches.read"
+        "products.*", "orders.*", "inventory.*", "cash.*", "reports.*",
+        "users.read", "branches.read", "categories.*", "customers.*",
+        "delivery.*", "audit.read"
     ],
     "cashier": [
-        "orders.create", "orders.read", "orders.update", "cash.*", "products.read", "reports.sales"
+        "orders.create", "orders.read", "orders.update", "cash.*",
+        "products.read", "reports.sales", "categories.read",
+        "customers.*", "delivery.read", "delivery.manage"
     ],
     "server": [
-        "orders.create", "orders.read", "orders.update", "products.read"
+        "orders.create", "orders.read", "orders.update", "products.read",
+        "categories.read"
     ],
     "cook": [
-        "orders.read", "orders.update", "inventory.read", "inventory.adjust"
+        "orders.read", "orders.update", "inventory.read", "inventory.adjust",
+        "products.read", "categories.read"
     ],
     "delivery": [
-        "orders.read", "orders.update"
+        "orders.read", "orders.update", "delivery.read", "delivery.manage"
     ]
 }

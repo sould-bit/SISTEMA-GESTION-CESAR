@@ -1,55 +1,77 @@
+import logging
+from urllib.parse import parse_qs
 import socketio
 from typing import Any, Dict, Optional
-import jwt
-from app.config import settings
-from app.utils.security import ALGORITHM
+from app.utils.security import decode_access_token
+from app.core.redis import is_token_revoked
+
+logger = logging.getLogger(__name__)
+
+CORS_ALLOWED_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+]
 
 # Initialize Socket.IO server (Async)
-# cors_allowed_origins='*' allows connections from any origin (Dev mode)
 sio = socketio.AsyncServer(
     async_mode='asgi',
-    cors_allowed_origins='*',
-    logger=True,
-    engineio_logger=True
+    cors_allowed_origins=CORS_ALLOWED_ORIGINS,
+    logger=False,
+    engineio_logger=False
 )
 
 @sio.event
 async def connect(sid: str, environ: Dict[str, Any], auth: Optional[Dict[str, Any]] = None):
     """
     Handle new WebSocket connection.
-    Authenticates user via JWT and assigns them to Rooms.
+    Authenticates user via python-jose JWT and assigns them to tenant/branch Rooms.
     """
-    print(f"SocketIO Connect: {sid}")
+    logger.debug(f"SocketIO Connect attempt: {sid}")
     
     # 1. Extract Token
     token = None
     if auth and 'token' in auth:
         token = auth['token']
     else:
-        # Fallback: Try query params if client library sends it there
         query_string = environ.get('QUERY_STRING', '')
         if 'token=' in query_string:
-            # Simple parsing for query string
-            try:
-                params = dict(qc.split("=") for qc in query_string.split("&"))
-                token = params.get('token')
-            except Exception:
-                pass
+            params = parse_qs(query_string)
+            values = params.get('token')
+            if values:
+                token = values[0]
 
     if not token:
-        print(f"Connection rejected: No token provided for {sid}")
-        return False  # Reject connection
+        logger.warning(f"SocketIO rejected (no token): {sid}")
+        return False
 
-    # 2. Validate Token
+    # 2. Validate Token (unified python-jose + revocation check)
     try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM])
-        user_id: str = payload.get("sub")
-        company_id: int = payload.get("company_id")
-        branch_id: int = payload.get("branch_id")
-        role: str = payload.get("role")
+        payload = decode_access_token(token)
+        if not payload:
+            logger.warning(f"SocketIO rejected (invalid token): {sid}")
+            return False
+
+        token_type = payload.get("type")
+        if token_type in {"refresh", "customer"}:
+            logger.warning(f"SocketIO rejected (invalid token type '{token_type}'): {sid}")
+            return False
+
+        jti = payload.get("jti")
+        if jti and await is_token_revoked(jti):
+            logger.warning(f"SocketIO rejected (revoked token): {sid}")
+            return False
+
+        user_id = payload.get("user_id") or payload.get("sub")
+        company_id = payload.get("company_id")
+        branch_id = payload.get("branch_id")
+        role = payload.get("role_code") or payload.get("role")
         
         if not user_id or not company_id:
-            print(f"Connection rejected: Invalid payload for {sid}")
+            logger.warning(f"SocketIO rejected (missing claims): {sid}")
             return False
 
         # 3. Store Session Data
@@ -61,28 +83,21 @@ async def connect(sid: str, environ: Dict[str, Any], auth: Optional[Dict[str, An
         })
 
         # 4. Join Rooms
-        # Global Company Room (e.g., 'company_1')
         await sio.enter_room(sid, f"company_{company_id}")
         
-        # Branch Room (e.g., 'branch_2')
         if branch_id:
             await sio.enter_room(sid, f"branch_{branch_id}")
-            
-            # Role-specific room per branch (e.g., 'role_kitchen_2')
             if role:
                 await sio.enter_room(sid, f"role_{role}_{branch_id}")
 
-        print(f"Client {sid} authenticated (User: {user_id}, Company: {company_id}, Role: {role})")
+        logger.info(f"SocketIO authenticated: sid={sid}, user={user_id}, company={company_id}, role={role}")
         return True
 
-    except jwt.PyJWTError as e:
-        print(f"Connection rejected: Token invalid ({str(e)}) for {sid}")
-        return False
     except Exception as e:
-        print(f"Connection error: {str(e)}")
+        logger.error(f"SocketIO connection error for {sid}: {e}")
         return False
 
 @sio.event
 async def disconnect(sid: str):
     """Handle disconnection"""
-    print(f"SocketIO Disconnect: {sid}")
+    logger.debug(f"SocketIO Disconnect: {sid}")

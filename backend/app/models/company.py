@@ -1,7 +1,7 @@
 from typing import Optional, List
 from datetime import datetime
 from sqlmodel import SQLModel, Field, Relationship
-from sqlalchemy import Index 
+from sqlalchemy import Index, Column, JSON 
 
 class Company(SQLModel, table=True):
     """
@@ -28,6 +28,12 @@ class Company(SQLModel, table=True):
     # Configuración SaaS
     plan: str = Field(default="free", max_length=20) # free, basic, premium
     is_active: bool = Field(default=True)
+    business_type: str = Field(default="restaurant", max_length=50, description="Vertical de negocio: restaurant, carwash, generic")
+    enabled_modules: Optional[List[str]] = Field(
+        default=None,
+        sa_column=Column(JSON, nullable=True),
+        description="Lista de módulos activos para el tenant"
+    )
     
     # Auditoría
     created_at: datetime = Field(default_factory=datetime.utcnow)

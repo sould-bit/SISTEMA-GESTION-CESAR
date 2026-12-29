@@ -15,12 +15,14 @@ from app.schemas.menu_engineering import (
     RecommendationItem
 )
 from app.auth_deps import get_current_user
+from app.core.permissions import require_permission
 from app.models.user import User
 
 router = APIRouter(prefix="/reports/menu-engineering", tags=["Reports - Menu Engineering"])
 
 
 @router.get("/", response_model=MenuEngineeringReportResponse)
+@require_permission("reports.sales")
 async def get_menu_engineering_report(
     branch_id: Optional[int] = Query(None, description="Filtrar por sucursal"),
     start_date: Optional[datetime] = Query(None, description="Fecha inicio (ISO 8601)"),
@@ -50,6 +52,7 @@ async def get_menu_engineering_report(
 
 
 @router.get("/recommendations", response_model=RecommendationsResponse)
+@require_permission("reports.sales")
 async def get_menu_recommendations(
     branch_id: Optional[int] = Query(None),
     start_date: Optional[datetime] = Query(None),
@@ -74,6 +77,7 @@ async def get_menu_recommendations(
 
 
 @router.get("/summary")
+@require_permission("reports.sales")
 async def get_menu_summary(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session)

@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 
 from app.models.product import Product
 from app.models.recipe import Recipe
-from app.models.order import Order, OrderItem
+from app.models.order import Order, OrderItem, OrderStatus
 from app.models.category import Category
 
 
@@ -52,8 +52,9 @@ class MenuEngineeringService:
         if not start_date:
             start_date = end_date - timedelta(days=30)
         
-        # 1. Obtener productos con sus recetas
+        # 1. Obtener productos con sus recetas (precarga en bloque sin N+1)
         products = await self._get_products_with_recipes(company_id, category_id)
+        recipes_map = await self._preload_active_recipes(company_id, products)
         
         # 2. Obtener datos de ventas
         sales_data = await self._get_sales_data(
@@ -68,8 +69,8 @@ class MenuEngineeringService:
         for product in products:
             sales = sales_data.get(product.id, {"quantity": 0, "revenue": Decimal(0)})
             
-            # Calcular costo (de receta activa o estimado)
-            cost = await self._get_product_cost(product)
+            # Calcular costo (de receta activa precargada o estimado)
+            cost = self._get_product_cost_from_map(product, recipes_map)
             
             # Métricas
             quantity_sold = sales["quantity"]
@@ -184,7 +185,12 @@ class MenuEngineeringService:
             )
             .join(Order, Order.id == OrderItem.order_id)
             .where(Order.company_id == company_id)
-            .where(Order.status.in_(["completed", "delivered", "paid"]))
+            .where(Order.status.in_([
+                OrderStatus.CONFIRMED,
+                OrderStatus.PREPARING,
+                OrderStatus.READY,
+                OrderStatus.DELIVERED,
+            ]))
             .where(Order.created_at >= start_date)
             .where(Order.created_at <= end_date)
             .where(OrderItem.product_id.in_(product_ids))
@@ -205,6 +211,31 @@ class MenuEngineeringService:
             for row in rows
         }
     
+    async def _preload_active_recipes(self, company_id: int, products: List[Product]) -> Dict[int, Recipe]:
+        """Precarga todas las recetas activas de los productos en una sola consulta."""
+        if not products:
+            return {}
+        product_ids = [p.id for p in products]
+        stmt = select(Recipe).where(
+            Recipe.company_id == company_id,
+            Recipe.product_id.in_(product_ids),
+            Recipe.is_active == True,
+        )
+        result = await self.session.execute(stmt)
+        recipes = result.scalars().all()
+        by_product: Dict[int, Recipe] = {}
+        for recipe in recipes:
+            by_product[recipe.product_id] = recipe
+        return by_product
+
+    def _get_product_cost_from_map(self, product: Product, recipes_map: Dict[int, Recipe]) -> Decimal:
+        """Obtiene el costo del producto desde el mapa precargado de recetas."""
+        recipe = recipes_map.get(product.id)
+        if recipe:
+            return Decimal(str(recipe.total_cost or 0))
+        # Fallback: estimar como 30% del precio (promedio industria)
+        return Decimal(str(float(product.price) * 0.30))
+
     async def _get_product_cost(self, product: Product) -> Decimal:
         """Obtiene el costo del producto desde su receta activa."""
         if product.active_recipe_id:

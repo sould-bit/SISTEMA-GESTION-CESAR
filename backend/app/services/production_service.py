@@ -98,14 +98,15 @@ class ProductionService:
             
             qty_decimal = Decimal(qty)
             
-            # Update Stock (OUT) and Get Cost + Batch Details
+            # Update Stock (OUT) and Get Cost + Batch Details (sin commit intermedio)
             _, consumed_cost, _, batch_consumptions = await self.inventory_service.update_ingredient_stock(
                 branch_id=branch_id,
                 ingredient_id=ing_id,
                 quantity_delta=qty_decimal * -1, 
                 transaction_type="PRODUCTION_OUT",
                 user_id=user_id,
-                reason=f"Producción de {output_ing_name}"
+                reason=f"Producción de {output_ing_name}",
+                auto_commit=False
             )
             
             total_input_cost += consumed_cost
@@ -128,7 +129,7 @@ class ProductionService:
         qty_out_decimal = Decimal(output_quantity)
         unit_cost_out = total_input_cost / qty_out_decimal if qty_out_decimal > 0 else 0
         
-        # 4. Agregar Insumo Destino (IN)
+        # 4. Agregar Insumo Destino (IN) sin commit intermedio
         _, _, created_batch, _ = await self.inventory_service.update_ingredient_stock(
             branch_id=branch_id,
             ingredient_id=output_ing_id,
@@ -137,7 +138,8 @@ class ProductionService:
             user_id=user_id,
             reason="Producción Interna",
             cost_per_unit=unit_cost_out,
-            supplier="Internal Production"
+            supplier="Internal Production",
+            auto_commit=False
         )
         
         # 5. Registrar Evento Header
@@ -215,6 +217,20 @@ class ProductionService:
             return False
         
         branch_id = await self._get_branch_id_from_batch(batch_id)
+
+        # 1.1 Validar que el lote de salida no haya sido consumido parcialmente
+        from app.models.ingredient_batch import IngredientBatch
+        from app.models.ingredient_inventory import IngredientInventory, IngredientTransaction
+        
+        output_batch_stmt = select(IngredientBatch).where(IngredientBatch.id == batch_id)
+        output_batch_result = await self.db.execute(output_batch_stmt)
+        output_batch = output_batch_result.scalar_one_or_none()
+
+        if output_batch and output_batch.quantity_remaining < output_batch.quantity_initial:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No se puede revertir una producción cuyo lote de salida ya fue consumido parcialmente"
+            )
             
         # 2. Iterate over inputs and their batch consumptions for PRECISE restoration
         for inp in event.inputs:
@@ -228,7 +244,8 @@ class ProductionService:
                         branch_id=branch_id,
                         ingredient_id=inp.ingredient_id,
                         user_id=event.user_id,
-                        reason=f"Rollback Producción {event.id}"
+                        reason=f"Rollback Producción {event.id}",
+                        auto_commit=False
                     )
             else:
                 # LEGACY: Fallback for events without batch consumption tracking
@@ -238,19 +255,14 @@ class ProductionService:
                         ingredient_id=inp.ingredient_id,
                         quantity=Decimal(inp.quantity),
                         user_id=event.user_id,
-                        reason=f"Rollback Producción {event.id} (Legacy)"
+                        reason=f"Rollback Producción {event.id} (Legacy)",
+                        auto_commit=False
                     )
                 
         # 3. Restar stock del OUTPUT y eliminar el lote de salida
         # IMPORTANT: Do NOT use update_ingredient_stock here because it triggers FIFO
         # which would consume OTHER batches of the same ingredient. We need to 
         # directly decrement the inventory stock since we're deleting the specific batch.
-        from app.models.ingredient_batch import IngredientBatch
-        from app.models.ingredient_inventory import IngredientInventory, IngredientTransaction
-        
-        output_batch_stmt = select(IngredientBatch).where(IngredientBatch.id == batch_id)
-        output_batch_result = await self.db.execute(output_batch_stmt)
-        output_batch = output_batch_result.scalar_one_or_none()
         
         if output_batch and output_batch.quantity_remaining > 0:
             # Directly decrement inventory WITHOUT FIFO to avoid consuming other batches

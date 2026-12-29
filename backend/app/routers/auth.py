@@ -12,9 +12,9 @@ Conceptos clave:
 - Multi-tenant: Aislamiento por empresa
 """
 from datetime import timedelta
-from typing import Annotated
+from typing import Annotated, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import OAuth2PasswordBearer, HTTPBearer, HTTPAuthorizationCredentials
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
@@ -26,7 +26,8 @@ from app.schemas.auth import(
     TokenData,
     UserResponse,
     TokenVerification,
-    LoginResponse
+    LoginResponse,
+    RefreshTokenRequest
 )
 from app.schemas.registration import (
     RegistrationRequest,
@@ -55,6 +56,8 @@ from app.auth_deps import (
     CREDENTIALS_EXCEPTION,
     INACTIVE_USER_EXCEPTION
 )
+
+optional_bearer = HTTPBearer(auto_error=False)
 
 # ============================================
 # DEPENDENCIAS DE SERVICIOS
@@ -224,55 +227,36 @@ async def verify_token(
 # ============================================
 @router.post("/refresh", response_model=Token)
 async def refresh_token(
-    current_user: User = Depends(get_current_user),
+    body: Optional[RefreshTokenRequest] = None,
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(optional_bearer),
     auth_service: AuthService = Depends(get_auth_service)
 ):
     """
     🔄 REFRESCAR TOKEN
 
-    Genera un nuevo token para el usuario actual.
-    Útil cuando el token está por expirar.
-
-    Ejemplo de uso:
-    ```bash
-    curl -X POST "http://localhost:8000/auth/refresh" \
-      -H "Authorization: Bearer TU_TOKEN_ACTUAL"
-    ```
-
-    Args:
-        current_user: Usuario inyectado por get_current_user
-        auth_service: Servicio de autenticación
-
-    Returns:
-        Token: Nuevo token JWT
+    Acepta `refresh_token` en el body JSON (recomendado) o un Bearer access token
+    vigente como fallback de compatibilidad.
     """
-    return await auth_service.refresh_user_token(current_user)
+    if body and body.refresh_token:
+        return await auth_service.refresh_from_refresh_token(body.refresh_token)
+
+    if credentials and credentials.credentials:
+        return await auth_service.refresh_from_access_token(credentials.credentials)
+
+    raise CREDENTIALS_EXCEPTION
 
 # ============================================
 # ENDPOINT: LOGOUT (BONUS - Opcional)
 # ============================================
 @router.post("/logout")
 async def logout(
+    token: str = Depends(oauth2_scheme),
     current_user: User = Depends(get_current_user),
     auth_service: AuthService = Depends(get_auth_service)
 ):
     """
     🚪 LOGOUT
 
-    En JWT stateless, el logout es principalmente del lado del frontend
-    (eliminar el token del localStorage).
-
-    Este endpoint es más para logging/auditoría.
-
-    Para implementar logout real, necesitarías:
-    - Una blacklist de tokens en Redis
-    - O tokens con ID único que puedas invalidar
-
-    Args:
-        current_user: Usuario inyectado por get_current_user
-        auth_service: Servicio de autenticación
-
-    Returns:
-        dict: Confirmación de logout
+    Revoca el token actual (si Redis está disponible) y registra auditoría.
     """
-    return await auth_service.logout_user(current_user)
+    return await auth_service.logout_user(current_user, token=token)

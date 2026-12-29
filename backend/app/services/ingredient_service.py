@@ -7,6 +7,7 @@ A diferencia de Productos, los Ingredientes:
 """
 
 from typing import List, Optional
+import logging
 import uuid
 from decimal import Decimal
 from datetime import datetime
@@ -18,6 +19,8 @@ from app.models.ingredient import Ingredient
 from app.models.ingredient_inventory import IngredientInventory
 from app.models.ingredient_cost_history import IngredientCostHistory
 from app.models.ingredient_batch import IngredientBatch
+
+logger = logging.getLogger(__name__)
 
 
 class IngredientService:
@@ -234,10 +237,10 @@ class IngredientService:
             # Calculate Effective Cost (WAC vs Reference)
             if stock > 0 and total_value > 0:
                 calculated_cost = total_value / stock
-                print(f"[DEBUG-BACKEND] WAC Calc for {ingredient.name}: Stock={stock}, Val={total_value} -> EffCost={calculated_cost}")
+                logger.debug(f"WAC Calc for {ingredient.name}: Stock={stock}, Val={total_value} -> EffCost={calculated_cost}")
             else:
                 calculated_cost = ingredient.current_cost
-                print(f"[DEBUG-BACKEND] Fallback Cost for {ingredient.name}: Stock={stock} -> EffCost={calculated_cost}")
+                logger.debug(f"Fallback Cost for {ingredient.name}: Stock={stock} -> EffCost={calculated_cost}")
             
             # Serialize to dict (Manual mapping for performance/custom fields)
             ing_dict = {
@@ -288,14 +291,14 @@ class IngredientService:
         
         if not existing:
             # Está libre, lo tomamos
-            print(f"[RECOVERY] Restoring SKU for {ingredient.name}: {ingredient.sku} -> {original_sku}")
+            logger.debug(f"[RECOVERY] Restoring SKU for {ingredient.name}: {ingredient.sku} -> {original_sku}")
             ingredient.sku = original_sku
         else:
             # Está ocupado. 
             # Si el que ocupa el SKU está inactivo, podríamos liberarlo ('robarle' el SKU),
             # pero por seguridad (evitar ciclos), mejor dejamos este con su sufijo o generamos uno nuevo.
             # LOGIC: Si está ocupado, NO hacemos nada. El usuario deberá arreglarlo manualmente si quiere.
-            print(f"[RECOVERY] Cannot restore SKU {original_sku} for {ingredient.name}. It is taken.")
+            logger.debug(f"[RECOVERY] Cannot restore SKU {original_sku} for {ingredient.name}. It is taken.")
 
     async def update(
         self,

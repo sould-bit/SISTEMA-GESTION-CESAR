@@ -258,22 +258,35 @@ class RegistrationService:
     async def _generate_tokens(self, user: User, company: Company) -> tuple[str, str]:
         """Generar tokens JWT para el usuario."""
         from datetime import timedelta
+        from app.services.permission_service import PermissionService
+
+        permissions = []
+        try:
+            perm_service = PermissionService(self.db)
+            permissions = await perm_service.get_user_permission_codes(user.id, company.id)
+        except Exception as e:
+            logger.warning(f"⚠️ No se pudieron cargar permisos iniciales para {user.username}: {e}")
         
         token_data = {
-            "sub": user.username,
+            "sub": str(user.id),
             "user_id": user.id,
+            "username": user.username,
             "company_id": company.id,
             "branch_id": user.branch_id,
-            "role_id": str(user.role_id) if user.role_id else None,
-            "role_code": "admin",
+            "role": user.role,
             "plan": company.plan
         }
         
         access_token = create_access_token(
             data=token_data,
-            expires_delta=timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+            expires_delta=timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
+            permissions=permissions,
+            role_id=user.role_id,
+            role_code="admin",
         )
-        refresh_token = create_refresh_token(data=token_data)
+        refresh_token = create_refresh_token(
+            data={"sub": str(user.id), "user_id": user.id, "company_id": company.id}
+        )
         
         return access_token, refresh_token
 

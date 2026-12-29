@@ -15,7 +15,7 @@ Conceptos clave:
 
 
 from datetime import datetime
-from select import select
+from sqlmodel import select
 from fastapi import HTTPException, status, Depends
 
 from app.auth_deps import get_current_user
@@ -187,19 +187,20 @@ async def verify_branch_access(
     branch_result = await session.execute(
         select(Branch).where(
             Branch.id == branch_id,
-            Branch.company == current_user.company_id
+            Branch.company_id == current_user.company_id
         )
      )
 
-    branch =  branch_result.scalar_one_or_none()
+    branch = branch_result.scalar_one_or_none()
 
 
     if not branch:
-     raise BRANCH_ACCESS_DENIED
+        raise BRANCH_ACCESS_DENIED
 
     
-# 2. Para admins: acceso total a todas las sucursales
-    if current_user.role =="admin":
+# 2. Para admins (o usuarios con acceso global): acceso total a todas las sucursales de su empresa
+    role_code = getattr(getattr(current_user, "user_role", None), "code", None)
+    if current_user.role == "admin" or role_code == "admin" or current_user.branch_id is None:
         return True
 
 # 3. Para otros roles: solo su sucursal asignada

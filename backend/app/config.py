@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     CELERY_BROKER_URL: str = "redis://redis:6379/0"
     CELERY_RESULT_BACKEND: str = "redis://redis:6379/0"
 
+    # Environment & Feature Flags
+    ENVIRONMENT: str = "development"
+    ALLOW_INSECURE_CUSTOMER_LOGIN: bool = False
+
     
 #instancia global de la configuracion
 settings = Settings()

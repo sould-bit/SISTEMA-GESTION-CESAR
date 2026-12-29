@@ -244,6 +244,17 @@ async def create_my_order(
 ):
     """Crea un pedido delivery para el cliente autenticado."""
     from app.schemas.order import OrderCreate as OrderCreateSchema, OrderItemCreate as OrderItemSchema
+
+    # Validar que la sucursal exista, esté activa y pertenezca a la empresa del cliente
+    branch_res = await db.execute(
+        select(Branch).where(
+            Branch.id == order_in.branch_id,
+            Branch.company_id == ctx.company_id,
+            Branch.is_active == True,
+        )
+    )
+    if not branch_res.scalar_one_or_none():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sucursal no encontrada")
     
     # Construir el schema de orden
     order_data = OrderCreateSchema(

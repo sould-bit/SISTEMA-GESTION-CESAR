@@ -6,6 +6,7 @@ from sqlmodel import select
 from app.database import get_session
 from app.models import User
 from app.utils.security import decode_access_token
+from app.core.redis import is_token_revoked
 from logging import getLogger
 
 logger = getLogger(__name__)
@@ -51,12 +52,24 @@ async def get_current_user(
         payload = decode_access_token(token)
         if payload is None:
             raise CREDENTIALS_EXCEPTION
+
+        # 1.1 Rechazar refresh tokens y tokens de clientes en endpoints de staff
+        token_type = payload.get("type")
+        if token_type in {"refresh", "customer"}:
+            raise CREDENTIALS_EXCEPTION
+
+        # 1.2 Verificar revocación por jti (si Redis está disponible)
+        jti = payload.get("jti")
+        if jti and await is_token_revoked(jti):
+            raise CREDENTIALS_EXCEPTION
             
         # 2. Extraer user_id del payload (payload es un dict)
         user_id = payload.get("user_id")
         if user_id is None:
             raise CREDENTIALS_EXCEPTION
             
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"❌ Error decodificando token: {e}")
         raise CREDENTIALS_EXCEPTION

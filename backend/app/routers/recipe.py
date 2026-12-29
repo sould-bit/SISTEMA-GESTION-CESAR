@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_session
 from app.auth_deps import get_current_user
+from app.core.permissions import require_permission
 from app.models import User
 from app.services.recipe_service import RecipeService
 from app.schemas.recipes import (
@@ -47,11 +48,14 @@ def get_recipe_service(session: AsyncSession = Depends(get_session)) -> RecipeSe
 # ============================================
 
 @router.get("", response_model=List[RecipeListResponse])
+@require_permission("products.read")
 async def list_recipes(
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     include_inactive: bool = Query(False),
     company_id: int = Depends(verify_current_user_company),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
     recipe_service: RecipeService = Depends(get_recipe_service)
 ):
     """
@@ -71,9 +75,12 @@ async def list_recipes(
 
 
 @router.get("/{recipe_id}", response_model=RecipeResponse)
+@require_permission("products.read")
 async def get_recipe(
     recipe_id: uuid.UUID,
     company_id: int = Depends(verify_current_user_company),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
     recipe_service: RecipeService = Depends(get_recipe_service)
 ):
     """
@@ -94,9 +101,11 @@ async def get_recipe(
 
 
 @router.post("", response_model=RecipeResponse, status_code=status.HTTP_201_CREATED)
+@require_permission("products.create")
 async def create_recipe(
     recipe_data: RecipeCreate,
     company_id: int = Depends(verify_current_user_company),
+    session: AsyncSession = Depends(get_session),
     recipe_service: RecipeService = Depends(get_recipe_service),
     current_user: User = Depends(get_current_user)
 ):
@@ -119,10 +128,13 @@ async def create_recipe(
 
 
 @router.put("/{recipe_id}", response_model=RecipeResponse)
+@require_permission("products.update")
 async def update_recipe(
     recipe_id: uuid.UUID,
     update_data: RecipeUpdate,
     company_id: int = Depends(verify_current_user_company),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
     recipe_service: RecipeService = Depends(get_recipe_service)
 ):
     """
@@ -136,10 +148,13 @@ async def update_recipe(
 
 
 @router.put("/{recipe_id}/items", response_model=RecipeResponse)
+@require_permission("products.update")
 async def update_recipe_items(
     recipe_id: uuid.UUID,
     items_data: RecipeItemAddOrUpdate,
     company_id: int = Depends(verify_current_user_company),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
     recipe_service: RecipeService = Depends(get_recipe_service)
 ):
     """
@@ -155,9 +170,12 @@ async def update_recipe_items(
 
 
 @router.delete("/{recipe_id}", status_code=status.HTTP_204_NO_CONTENT)
+@require_permission("products.delete")
 async def delete_recipe(
     recipe_id: uuid.UUID,
     company_id: int = Depends(verify_current_user_company),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
     recipe_service: RecipeService = Depends(get_recipe_service)
 ):
     """
@@ -174,9 +192,12 @@ async def delete_recipe(
 # ============================================
 
 @router.post("/{recipe_id}/recalculate", response_model=RecipeCostRecalculateResponse)
+@require_permission("products.update")
 async def recalculate_recipe_cost(
     recipe_id: uuid.UUID,
     company_id: int = Depends(verify_current_user_company),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
     recipe_service: RecipeService = Depends(get_recipe_service)
 ):
     """
@@ -195,9 +216,12 @@ async def recalculate_recipe_cost(
 
 
 @router.get("/by-product/{product_id}", response_model=RecipeResponse)
+@require_permission("products.read")
 async def get_recipe_by_product(
     product_id: int,
     company_id: int = Depends(verify_current_user_company),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
     recipe_service: RecipeService = Depends(get_recipe_service)
 ):
     """

@@ -29,11 +29,14 @@ class ModifierService:
                 _ = item.ingredient_ref
         return modifiers
 
-    async def get_modifier_by_id(self, session: AsyncSession, modifier_id: int) -> Optional[ProductModifier]:
-        """Obtiene un modificador por ID, incluyendo sus items de receta."""
+    async def get_modifier_by_id(self, session: AsyncSession, modifier_id: int, company_id: int) -> Optional[ProductModifier]:
+        """Obtiene un modificador por ID validando company_id."""
         statement = (
             select(ProductModifier)
-            .where(ProductModifier.id == modifier_id)
+            .where(
+                ProductModifier.id == modifier_id,
+                ProductModifier.company_id == company_id
+            )
             .options(
                 selectinload(ProductModifier.recipe_items).selectinload(ModifierRecipeItem.ingredient),
                 selectinload(ProductModifier.recipe_items).selectinload(ModifierRecipeItem.ingredient_ref)
@@ -49,9 +52,9 @@ class ModifierService:
         await session.refresh(modifier_data)
         return modifier_data
 
-    async def update_modifier(self, session: AsyncSession, modifier_id: int, update_data: dict) -> Optional[ProductModifier]:
-        """Actualiza un modificador existente."""
-        modifier = await self.get_modifier_by_id(session, modifier_id)
+    async def update_modifier(self, session: AsyncSession, modifier_id: int, company_id: int, update_data: dict) -> Optional[ProductModifier]:
+        """Actualiza un modificador existente validando company_id."""
+        modifier = await self.get_modifier_by_id(session, modifier_id, company_id)
         if not modifier:
             return None
             
@@ -63,13 +66,30 @@ class ModifierService:
         await session.refresh(modifier)
         return modifier
 
-    async def update_recipe_items(self, session: AsyncSession, modifier_id: int, items_data: List[dict]) -> ProductModifier:
+    async def update_recipe_items(self, session: AsyncSession, modifier_id: int, company_id: int, items_data: List[dict]) -> ProductModifier:
         """
-        Actualiza (reescribe) los items de la receta de un modificador.
+        Actualiza (reescribe) los items de la receta de un modificador validando tenant.
         """
-        modifier = await self.get_modifier_by_id(session, modifier_id)
+        modifier = await self.get_modifier_by_id(session, modifier_id, company_id)
         if not modifier:
             raise ValueError("Modificador no encontrado")
+
+        # Validar pertenencia de ingredientes/productos a company_id
+        for item_data in items_data:
+            ing_id = item_data.get('ingredient_id')
+            prod_id = item_data.get('ingredient_product_id')
+            if ing_id is not None:
+                res_ing = await session.execute(
+                    select(Ingredient).where(Ingredient.id == ing_id, Ingredient.company_id == company_id)
+                )
+                if not res_ing.scalar_one_or_none():
+                    raise ValueError(f"Ingrediente {ing_id} no encontrado en la empresa")
+            if prod_id is not None:
+                res_prod = await session.execute(
+                    select(Product).where(Product.id == prod_id, Product.company_id == company_id)
+                )
+                if not res_prod.scalar_one_or_none():
+                    raise ValueError(f"Producto {prod_id} no encontrado en la empresa")
 
         # Eliminar items anteriores
         for item in modifier.recipe_items:
@@ -87,7 +107,6 @@ class ModifierService:
             session.add(new_item)
             
         await session.commit()
-        # await session.refresh(modifier) # Refresh might not reload relationship immediately without expire
-        return await self.get_modifier_by_id(session, modifier_id)
+        return await self.get_modifier_by_id(session, modifier_id, company_id)
 
 modifier_service = ModifierService()

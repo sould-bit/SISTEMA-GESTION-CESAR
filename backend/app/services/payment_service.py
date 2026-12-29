@@ -12,7 +12,10 @@ from sqlalchemy.orm import selectinload
 
 from app.models.payment import Payment, PaymentMethod, PaymentStatus
 from app.models.order import Order, OrderStatus
+from app.models.order_audit import OrderAudit
+from app.models.audit_log import AuditAction
 from app.schemas.payment import PaymentCreate
+from app.services.audit_service import AuditService
 
 logger = logging.getLogger(__name__)
 
@@ -27,11 +30,14 @@ class PaymentService:
         Actualiza el estado de la orden si se completa el pago.
         """
         try:
-            # 1. Validar Orden
+            # 1. Validar Orden (con bloqueo pesimista en PostgreSQL)
             stmt = select(Order).where(
                 Order.id == payment_data.order_id,
                 Order.company_id == company_id
             ).options(selectinload(Order.payments))
+
+            if self.db.bind and self.db.bind.dialect.name != "sqlite":
+                stmt = stmt.with_for_update()
             
             result = await self.db.execute(stmt)
             order = result.scalar_one_or_none()
@@ -78,14 +84,20 @@ class PaymentService:
             
             self.db.add(new_payment)
             
-            # 4. Actualizar Estado de la Orden
-            # Recalcular total pagado incluyendo el nuevo pago
+            # 4. Actualizar Estado de la Orden con auditoría atómica
             new_total_paid = total_paid + payment_data.amount
             
-            if new_total_paid >= order.total:
-                if order.status == OrderStatus.PENDING:
-                    order.status = OrderStatus.CONFIRMED
-                    logger.info(f"✅ Orden {order.order_number} pagada totalmente. Estado -> CONFIRMED")
+            if new_total_paid >= order.total and order.status == OrderStatus.PENDING:
+                order.status = OrderStatus.CONFIRMED
+                order.updated_at = datetime.utcnow()
+                self.db.add(OrderAudit(
+                    order_id=order.id,
+                    old_status=OrderStatus.PENDING.value,
+                    new_status=OrderStatus.CONFIRMED.value,
+                    changed_by_user_id=user_id,
+                    meta={"reason": "payment_completed", "payment_method": str(payment_data.method)},
+                ))
+                logger.info(f"✅ Orden {order.order_number} pagada totalmente. Estado -> CONFIRMED")
             
             await self.db.commit()
             await self.db.refresh(new_payment)
@@ -101,6 +113,52 @@ class PaymentService:
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="Error interno procesando el pago"
             )
+
+    async def refund_payment(
+        self,
+        payment_id: int,
+        company_id: int,
+        user_id: int,
+        username: Optional[str] = None,
+        reason: Optional[str] = None,
+    ) -> Payment:
+        """Marca un pago completado como reembolsado y registra auditoría."""
+        stmt = select(Payment).where(
+            Payment.id == payment_id,
+            Payment.company_id == company_id,
+        )
+        result = await self.db.execute(stmt)
+        payment = result.scalar_one_or_none()
+        if not payment:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Pago no encontrado",
+            )
+
+        if payment.status != PaymentStatus.COMPLETED:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Solo se pueden reembolsar pagos completados (estado actual: {payment.status})",
+            )
+
+        payment.status = PaymentStatus.REFUNDED
+        payment.updated_at = datetime.utcnow()
+        self.db.add(payment)
+
+        audit_service = AuditService(self.db)
+        await audit_service.log_simple(
+            action=AuditAction.ORDER_REFUND,
+            company_id=company_id,
+            user_id=user_id,
+            username=username,
+            entity_type="payment",
+            entity_id=payment.id,
+            description=reason or f"Reembolso de pago #{payment.id}",
+        )
+
+        await self.db.commit()
+        await self.db.refresh(payment)
+        return payment
 
     async def get_order_payments(self, order_id: int, company_id: int) -> List[Payment]:
         """

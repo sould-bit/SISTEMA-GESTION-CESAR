@@ -6,6 +6,8 @@ import uuid
 
 from app.database import get_session
 from app.auth_deps import get_current_user
+from app.core.permissions import require_permission
+from app.core.branch_access import resolve_user_branch_id
 from app.models.user import User
 from app.services.production_service import ProductionService
 from decimal import Decimal
@@ -40,8 +42,10 @@ router = APIRouter(
 )
 
 @router.post("/", response_model=ProductionEventResponse, status_code=201)
+@require_permission("inventory.adjust")
 async def register_production(
     data: ProductionCreateRequest,
+    branch_id: Optional[int] = Query(None, description="ID de sucursal"),
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
@@ -50,9 +54,7 @@ async def register_production(
     Soporta múltiples insumos y creación automática de insumo destino.
     """
     service = ProductionService(session)
-    
-    # Asumimos branch_id del usuario (igual que en otros endpoints)
-    branch_id = getattr(current_user, 'branch_id', 1) or 1
+    resolved_branch_id = await resolve_user_branch_id(session, current_user, branch_id)
     
     # Convertir Pydantic models a dicts (Decimal safe)
     inputs_dict = [i.model_dump() for i in data.inputs]
@@ -60,7 +62,7 @@ async def register_production(
     
     event = await service.register_production_event(
         company_id=current_user.company_id,
-        branch_id=branch_id,
+        branch_id=resolved_branch_id,
         user_id=current_user.id,
         inputs=inputs_dict,
         output=output_dict,
@@ -92,6 +94,7 @@ class ProductionDetailResponse(BaseModel):
     notes: Optional[str] = None
 
 @router.get("/batch/{batch_id}", response_model=ProductionDetailResponse)
+@require_permission("inventory.read")
 async def get_production_by_batch(
     batch_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
@@ -102,8 +105,11 @@ async def get_production_by_batch(
     from app.models.ingredient import Ingredient
     from sqlmodel import select
 
-    # 1. Buscar el evento de producción asociado al lote
-    stmt = select(ProductionEvent).where(ProductionEvent.output_batch_id == batch_id)
+    # 1. Buscar el evento de producción asociado al lote (aislado por company_id)
+    stmt = select(ProductionEvent).where(
+        ProductionEvent.output_batch_id == batch_id,
+        ProductionEvent.company_id == current_user.company_id,
+    )
     result = await session.execute(stmt)
     event = result.scalar_one_or_none()
 

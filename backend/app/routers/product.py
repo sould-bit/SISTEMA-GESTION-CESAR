@@ -18,6 +18,7 @@ from decimal import Decimal
 from app.database import get_session
 from app.models.user import User
 from app.dependencies import get_current_user
+from app.core.branch_access import validate_branch_access
 from app.core.permissions import require_permission
 from app.schemas.products import (
     ProductListRead, 
@@ -246,6 +247,7 @@ async def create_beverage(
         dict con product, ingredient, recipe creados
     """
     try:
+        await validate_branch_access(branch_id, current_user, beverage_service.db)
         return await beverage_service.create_beverage(
             name=payload.name,
             cost=payload.cost,
@@ -306,8 +308,11 @@ async def update_beverage(
         dict con product, ingredient actualizados
     """
     try:
+        if branch_id is not None:
+            await validate_branch_access(branch_id, current_user, beverage_service.db)
         return await beverage_service.update_beverage(
             product_id=product_id,
+            company_id=current_user.company_id,
             name=payload.name,
             cost=payload.cost,
             sale_price=payload.sale_price,
@@ -357,7 +362,7 @@ async def delete_beverage(
         dict con mensaje de confirmación
     """
     try:
-        return await beverage_service.delete_beverage(product_id)
+        return await beverage_service.delete_beverage(product_id, company_id=current_user.company_id)
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

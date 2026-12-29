@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from passlib.context import CryptContext
 from typing import Optional, List
 from jose import JWTError, jwt
-from uuid import UUID
+from uuid import UUID, uuid4
 from app.config import settings
 from app.schemas.auth import TokenData
 
@@ -68,6 +68,8 @@ def create_access_token(
         expire = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     
     to_encode.update({"exp": expire})
+    to_encode.setdefault("type", "access")
+    to_encode.setdefault("jti", str(uuid4()))
     
     encoded_jwt = jwt.encode(
         to_encode, 
@@ -94,7 +96,7 @@ def create_refresh_token(data: dict, expires_delta: Optional[timedelta] = None) 
     else:
         expire = datetime.now(timezone.utc) + timedelta(days=7)
         
-    to_encode.update({"exp": expire, "type": "refresh"})
+    to_encode.update({"exp": expire, "type": "refresh", "jti": str(uuid4())})
     
     encoded_jwt = jwt.encode(
         to_encode, 
