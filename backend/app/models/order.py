@@ -77,8 +77,13 @@ class Order(SQLModel, table=True):
     
     # Totales
     subtotal: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(12, 2)))
+    discount_total: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(12, 2)))
     tax_total: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(12, 2)))
     total: Decimal = Field(default=Decimal("0.00"), sa_column=Column(Numeric(12, 2)))
+
+    # Promoción / Cupón aplicado (CRM)
+    promotion_id: Optional[int] = Field(default=None, foreign_key="promotions.id", index=True)
+    discount_code: Optional[str] = Field(default=None, max_length=50)
     
     # CRM & Delivery (V5.0)
     customer_id: Optional[int] = Field(default=None, foreign_key="customers.id", index=True)

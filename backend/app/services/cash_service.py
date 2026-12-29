@@ -90,7 +90,12 @@ class CashService:
                 totals["cash"] += total
             elif method == PaymentMethod.CARD:
                 totals["card"] += total
-            elif method in [PaymentMethod.TRANSFER, PaymentMethod.NEQUI, PaymentMethod.DAVIPLATA]:
+            elif method in [
+                PaymentMethod.TRANSFER,
+                PaymentMethod.NEQUI,
+                PaymentMethod.DAVIPLATA,
+                PaymentMethod.WOMPI,
+            ]:
                 totals["transfer"] += total
             else:
                 totals["transfer"] += total # Map OTHER to transfer or separate bucket? Let's put in transfer for simplicity

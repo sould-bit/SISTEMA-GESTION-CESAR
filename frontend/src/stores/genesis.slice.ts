@@ -5,6 +5,7 @@ interface FoundationData {
     nitRut: string;
     ownerName: string; // Nombre del Fundador/Dueño
     phone: string;
+    businessType: 'food_express' | 'restaurant' | 'carwash' | 'generic';
     logo?: string; // Base64 or URL
 }
 
@@ -37,7 +38,8 @@ const initialState: GenesisState = {
         companyName: '',
         nitRut: '',
         ownerName: '',
-        phone: ''
+        phone: '',
+        businessType: 'food_express',
     },
     territory: {
         branchName: 'Sede Principal',

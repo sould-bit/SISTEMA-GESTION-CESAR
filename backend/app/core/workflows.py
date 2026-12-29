@@ -44,6 +44,19 @@ _STANDARD_RBAC_RULES: Dict[Tuple[OrderStatus, OrderStatus], Set[str]] = {
 }
 
 WORKFLOW_PRESETS: Dict[str, WorkflowDefinition] = {
+    "food_express": WorkflowDefinition(
+        business_type="food_express",
+        transitions=_STANDARD_TRANSITIONS,
+        rbac_rules=_STANDARD_RBAC_RULES,
+        status_labels={
+            "pending": "Pendiente",
+            "confirmed": "Pagado / Confirmado",
+            "preparing": "Preparando",
+            "ready": "Listo para Entregar",
+            "delivered": "Entregado",
+            "cancelled": "Cancelado",
+        },
+    ),
     "restaurant": WorkflowDefinition(
         business_type="restaurant",
         transitions=_STANDARD_TRANSITIONS,

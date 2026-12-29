@@ -1,22 +1,40 @@
 {
-    "branches": [
-        {
-            "name": "Sucursal Principal",
-            "code": "MAIN",
-            "address": "Calle Principal 123",
-            "phone": "555-0001",
-            "is_active": true,
-            "is_main": true,
-            "company_code": "fastops"
-        },
-        {
-            "name": "Sucursal Norte",
-            "code": "NORTE",
-            "address": "Av. Norte 456",
-            "phone": "555-0002",
-            "is_active": true,
-            "is_main": false,
-            "company_code": "fastops"
-        }
-    ]
+  "branches": [
+    {
+      "company_slug": "cholados",
+      "code": "PARQUE",
+      "name": "Punto Parque del Perro",
+      "address": "Carrera 34 # 3-20, Cali",
+      "phone": "+57 602 444 1010",
+      "is_main": true,
+      "is_active": true
+    },
+    {
+      "company_slug": "fastops",
+      "code": "MAIN",
+      "name": "Sucursal Principal - Centro",
+      "address": "Calle 45 # 18-32, Centro",
+      "phone": "+57 601 555 0101",
+      "is_main": true,
+      "is_active": true
+    },
+    {
+      "company_slug": "fastops",
+      "code": "NORTE",
+      "name": "Sucursal Norte",
+      "address": "Av. 19 # 118-45, Norte",
+      "phone": "+57 601 555 0102",
+      "is_main": false,
+      "is_active": true
+    },
+    {
+      "company_slug": "autospa",
+      "code": "SEDE1",
+      "name": "Sede Principal Bahías",
+      "address": "Autopista Norte # 142-20",
+      "phone": "+57 601 555 0201",
+      "is_main": true,
+      "is_active": true
+    }
+  ]
 }

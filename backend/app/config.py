@@ -31,6 +31,13 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     ALLOW_INSECURE_CUSTOMER_LOGIN: bool = False
 
+    # Wompi Online Payments (fallback global; cada empresa puede tener sus propias llaves en payment_config)
+    WOMPI_PUBLIC_KEY: str = ""
+    WOMPI_INTEGRITY_SECRET: str = ""
+    WOMPI_EVENTS_SECRET: str = ""
+    WOMPI_ENVIRONMENT: str = "sandbox"
+    WOMPI_REDIRECT_URL: str = "http://localhost:5173/admin/orders"
+
     
 #instancia global de la configuracion
 settings = Settings()

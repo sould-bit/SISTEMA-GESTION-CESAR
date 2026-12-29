@@ -97,6 +97,14 @@ class PaymentService:
                     changed_by_user_id=user_id,
                     meta={"reason": "payment_completed", "payment_method": str(payment_data.method)},
                 ))
+                if order.customer_id:
+                    from app.services.crm_service import CrmService
+                    await CrmService(self.db).award_loyalty_points(
+                        company_id=company_id,
+                        customer_id=order.customer_id,
+                        paid_total=Decimal(str(order.total)),
+                        auto_commit=False,
+                    )
                 logger.info(f"✅ Orden {order.order_number} pagada totalmente. Estado -> CONFIRMED")
             
             await self.db.commit()

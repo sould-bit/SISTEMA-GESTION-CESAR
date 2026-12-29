@@ -11,6 +11,9 @@ import { InventoryPage } from '../features/admin/InventoryPage';
 import { OrdersPage } from '../features/admin/OrdersPage';
 import { PosPage } from '../features/pos/PosPage';
 import { CashPage } from '../features/cash/CashPage';
+import { CatalogPage } from '../features/catalog/CatalogPage';
+import { CrmPage } from '../features/crm/CrmPage';
+import { ModulesSettingsPage } from '../features/settings/ModulesSettingsPage';
 
 // Kitchen Module (V4.1 - Recetas Vivas)
 import { IngredientManager, RecipesPage, MenuMatrix, RecipeManagerV2 } from '../features/kitchen';
@@ -79,6 +82,27 @@ export const router = createBrowserRouter([
                                 element: <PermissionGuard requiredPermission="cash.read" />,
                                 children: [
                                     { index: true, element: <CashPage /> }
+                                ]
+                            },
+                            {
+                                path: 'catalog',
+                                element: <PermissionGuard requiredPermission="products.read" />,
+                                children: [
+                                    { index: true, element: <CatalogPage /> }
+                                ]
+                            },
+                            {
+                                path: 'crm',
+                                element: <PermissionGuard requiredPermission="customers.read" />,
+                                children: [
+                                    { index: true, element: <CrmPage /> }
+                                ]
+                            },
+                            {
+                                path: 'modules',
+                                element: <PermissionGuard requiredPermission="settings.read" />,
+                                children: [
+                                    { index: true, element: <ModulesSettingsPage /> }
                                 ]
                             },
                             {

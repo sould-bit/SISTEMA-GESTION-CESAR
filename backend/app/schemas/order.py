@@ -41,6 +41,7 @@ class PaymentRead(BaseModel):
     amount: Decimal
     method: PaymentMethod
     status: PaymentStatus
+    transaction_id: Optional[str] = None
     created_at: datetime
 
     class Config:
@@ -56,8 +57,10 @@ class OrderCreate(BaseModel):
     # Pagos opcionales al crear (ej: pago completo en caja o pedido web pagado)
     payments: Optional[List[PaymentCreate]] = None
 
-    # CRM Fields (V5.0)
+    # CRM & Promociones (V5.2)
     customer_id: Optional[int] = None
+    promotion_code: Optional[str] = None
+    manual_discount: Decimal = Field(default=Decimal("0.00"), ge=0)
     delivery_type: str = "dine_in" # dine_in, takeaway, delivery
     delivery_address: Optional[str] = None
     delivery_notes: Optional[str] = None
@@ -80,8 +83,12 @@ class OrderRead(BaseModel):
     status: OrderStatus
     
     subtotal: Decimal
+    discount_total: Decimal = Decimal("0.00")
     tax_total: Decimal
     total: Decimal
+
+    promotion_id: Optional[int] = None
+    discount_code: Optional[str] = None
     
     customer_notes: Optional[str] = None
     created_at: datetime

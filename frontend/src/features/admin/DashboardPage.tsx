@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../../lib/api';
 import { ordersService, Order } from '../orders/orders.service';
 import { useCompanyModules } from '../../hooks/useCompanyModules';
+import { CrmAnalytics, crmService } from '../crm/crm.service';
 
 interface SalesSummary {
     gross_revenue: string | number;
@@ -55,6 +56,7 @@ const PAYMENT_LABELS: Record<string, string> = {
     transfer: 'Transferencia',
     nequi: 'Nequi',
     daviplata: 'Daviplata',
+    wompi: 'Wompi en Línea',
     other: 'Otro',
 };
 
@@ -73,6 +75,7 @@ export const DashboardPage = () => {
     const [report, setReport] = useState<DashboardReport | null>(null);
     const [recentOrders, setRecentOrders] = useState<Order[]>([]);
     const [lowStockAlerts, setLowStockAlerts] = useState<IngredientAlert[]>([]);
+    const [crmStats, setCrmStats] = useState<CrmAnalytics | null>(null);
     const [loading, setLoading] = useState(true);
     const [warnings, setWarnings] = useState<string[]>([]);
 
@@ -99,7 +102,10 @@ export const DashboardPage = () => {
 
         const nextWarnings: string[] = [];
 
-        const [reportRes, ordersRes, ingRes] = await Promise.allSettled([
+        const hasInv = hasModule('inventory_bom');
+        const hasCrm = hasModule('crm_loyalty');
+
+        const [reportRes, ordersRes, ingRes, crmRes] = await Promise.allSettled([
             api.get<DashboardReport>('/reports/dashboard', {
                 params: {
                     start_date: start.toISOString(),
@@ -107,7 +113,10 @@ export const DashboardPage = () => {
                 },
             }),
             ordersService.listOrders({ page: 1, page_size: 8 }),
-            api.get<any[]>('/ingredients/', { params: { active_only: true, limit: 100 } }),
+            hasInv
+                ? api.get<any[]>('/ingredients/', { params: { active_only: true, limit: 100 } })
+                : Promise.resolve({ data: [] }),
+            hasCrm ? crmService.getAnalytics() : Promise.resolve(null),
         ]);
 
         if (reportRes.status === 'fulfilled') {
@@ -145,9 +154,15 @@ export const DashboardPage = () => {
             setLowStockAlerts([]);
         }
 
+        if (crmRes.status === 'fulfilled') {
+            setCrmStats(crmRes.value);
+        } else {
+            setCrmStats(null);
+        }
+
         setWarnings(nextWarnings);
         setLoading(false);
-    }, [periodDays]);
+    }, [periodDays, hasModule]);
 
     useEffect(() => {
         loadDashboard();
@@ -334,7 +349,7 @@ export const DashboardPage = () => {
                                 )}
                             </div>
 
-                            {hasModule('inventory_bom') && (
+                            {hasModule('inventory_bom') ? (
                                 <div className="bg-card-dark rounded-xl border border-border-dark p-5 flex-1">
                                     <div className="flex justify-between items-center mb-4">
                                         <h3 className="text-white font-bold text-base">Alertas de Stock</h3>
@@ -365,6 +380,37 @@ export const DashboardPage = () => {
                                         </div>
                                     )}
                                 </div>
+                            ) : (
+                                hasModule('crm_loyalty') &&
+                                crmStats && (
+                                    <div className="bg-card-dark rounded-xl border border-border-dark p-5 flex-1 space-y-3">
+                                        <div className="flex justify-between items-center">
+                                            <h3 className="text-white font-bold text-base">Fidelización CRM</h3>
+                                            <Link to="/admin/crm" className="text-xs text-accent-orange hover:underline">
+                                                Abrir CRM
+                                            </Link>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-2 text-xs">
+                                            <div className="bg-bg-deep rounded-lg p-3 border border-border-dark">
+                                                <p className="text-text-muted">Recurrencia</p>
+                                                <p className="text-lg font-bold font-mono text-emerald-400">
+                                                    {crmStats.retention_rate_pct}%
+                                                </p>
+                                            </div>
+                                            <div className="bg-bg-deep rounded-lg p-3 border border-border-dark">
+                                                <p className="text-text-muted">Clientes VIP</p>
+                                                <p className="text-lg font-bold font-mono text-accent-orange">
+                                                    {crmStats.segments.vip || 0}
+                                                </p>
+                                            </div>
+                                        </div>
+                                        {crmStats.recommendations[0] && (
+                                            <p className="text-xs text-gray-300 bg-bg-deep/70 p-2.5 rounded-lg border border-border-dark">
+                                                {crmStats.recommendations[0].title}
+                                            </p>
+                                        )}
+                                    </div>
+                                )
                             )}
                         </div>
                     </section>

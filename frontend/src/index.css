@@ -13,6 +13,7 @@
 
     /* Semantic Status Colors */
     --color-status-success: #10B981;
+    --color-status-warning: #F59E0B;
     --color-status-alert: #EF4444;
     --color-status-info: #3B82F6;
 
@@ -58,7 +59,7 @@
         border-radius: 4px;
     }
 
-    ::-webkit-scrollbar_thumb:hover {
+    ::-webkit-scrollbar-thumb:hover {
         background: var(--color-text-muted);
     }
 

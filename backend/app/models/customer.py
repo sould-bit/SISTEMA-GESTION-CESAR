@@ -24,6 +24,8 @@ class Customer(SQLModel, table=True):
     full_name: str = Field(max_length=100)
     email: Optional[str] = Field(default=None, max_length=100)
     notes: Optional[str] = Field(default=None, description="Notas internas sobre el cliente")
+    loyalty_points: int = Field(default=0, description="Puntos acumulados de fidelidad")
+    tags: Optional[str] = Field(default=None, max_length=255, description="Etiquetas CRM separadas por coma")
     
     is_active: bool = Field(default=True)
     created_at: datetime = Field(default_factory=datetime.utcnow)

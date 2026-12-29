@@ -1,6 +1,10 @@
 """
 Registro central de módulos y presets multi-vertical.
-Permite activar/desactivar capacidades por empresa (restaurante, lavadero, genérico).
+Permite activar/desactivar capacidades por empresa:
+- food_express: Comida Rápida / POS + CRM (Sin Inventario — ej. Cholados, Heladerías, Food Trucks)
+- restaurant: Restaurante Completo (Inventario FIFO + Recetas + Domicilios + CRM + Wompi)
+- carwash: Lavadero de Carros
+- generic: Comercio / Servicios General
 """
 
 from typing import Dict, List, Literal, Optional
@@ -20,34 +24,48 @@ MODULE_DEFINITIONS: List[ModuleDefinition] = [
     ModuleDefinition(
         id="core",
         name="Núcleo Plataforma",
-        description="Empresas, sucursales, usuarios, roles RBAC, clientes y catálogo base.",
+        description="Empresas, sucursales, usuarios, roles RBAC, clientes y catálogo ágil.",
         category="core",
     ),
     ModuleDefinition(
         id="pos",
         name="Punto de Venta y Órdenes",
-        description="Creación y gestión de órdenes, ítems, modificadores/extras y estados.",
+        description="Toma rápida de pedidos (en sitio y para llevar), adiciones/toppings y tablero Kanban.",
         category="addon",
         dependencies=["core"],
     ),
     ModuleDefinition(
         id="cash",
         name="Caja y Arqueos",
-        description="Apertura, seguimiento de totales por método de pago y cierre de caja.",
+        description="Apertura de turno, monitoreo de efectivo/tarjetas/transferencias/Wompi y cierre de caja.",
+        category="addon",
+        dependencies=["core", "pos"],
+    ),
+    ModuleDefinition(
+        id="crm_loyalty",
+        name="CRM, Promociones y Fidelización",
+        description="Segmentación RFM de clientes, puntos de fidelidad, descuentos, cupones e insights de recurrencia.",
+        category="addon",
+        dependencies=["core", "pos"],
+    ),
+    ModuleDefinition(
+        id="payments_wompi",
+        name="Pagos en Línea (Wompi)",
+        description="Links de pago, QR y Web Checkout Wompi con firma SHA-256 y confirmación automática por Webhook.",
         category="addon",
         dependencies=["core", "pos"],
     ),
     ModuleDefinition(
         id="inventory_bom",
         name="Inventario FIFO e Insumos",
-        description="Control de insumos por lotes FIFO, kardex, ajustes y consumo por fórmula.",
+        description="Control opcional de insumos por lotes FIFO, kardex, alertas de stock mínimo y descuento automático.",
         category="addon",
         dependencies=["core"],
     ),
     ModuleDefinition(
         id="restaurant_kitchen",
-        name="Cocina y Producción Interna",
-        description="Recetas, comandas de cocina y transformación de insumos en cocina.",
+        name="Cocina, Recetas y Producción",
+        description="Fórmulas/recetas por plato, explosión de insumos, comandas de cocina y sub-recetas.",
         category="vertical",
         vertical="restaurant",
         dependencies=["core", "inventory_bom", "pos"],
@@ -55,7 +73,7 @@ MODULE_DEFINITIONS: List[ModuleDefinition] = [
     ModuleDefinition(
         id="restaurant_delivery",
         name="Domicilios y Repartidores",
-        description="Asignación de domiciliarios, tracking de entrega y turnos de reparto.",
+        description="Asignación de domiciliarios propios, tarifas de envío, tracking de entrega y turnos de reparto.",
         category="vertical",
         vertical="restaurant",
         dependencies=["core", "pos"],
@@ -63,7 +81,7 @@ MODULE_DEFINITIONS: List[ModuleDefinition] = [
     ModuleDefinition(
         id="restaurant_menu_engineering",
         name="Ingeniería de Menú (BCG)",
-        description="Análisis de popularidad y margen con sugerencias de calibración de recetas.",
+        description="Matriz de popularidad vs margen real de receta con sugerencias de calibración de costos.",
         category="vertical",
         vertical="restaurant",
         dependencies=["core", "restaurant_kitchen"],
@@ -97,10 +115,19 @@ MODULE_DEFINITIONS: List[ModuleDefinition] = [
 MODULES_BY_ID: Dict[str, ModuleDefinition] = {m.id: m for m in MODULE_DEFINITIONS}
 
 VERTICAL_PRESETS: Dict[str, List[str]] = {
+    "food_express": [
+        "core",
+        "pos",
+        "cash",
+        "crm_loyalty",
+        "payments_wompi",
+    ],
     "restaurant": [
         "core",
         "pos",
         "cash",
+        "crm_loyalty",
+        "payments_wompi",
         "inventory_bom",
         "restaurant_kitchen",
         "restaurant_delivery",
@@ -110,6 +137,8 @@ VERTICAL_PRESETS: Dict[str, List[str]] = {
         "core",
         "pos",
         "cash",
+        "crm_loyalty",
+        "payments_wompi",
         "inventory_bom",
         "carwash_vehicles",
         "carwash_bays",
@@ -119,12 +148,14 @@ VERTICAL_PRESETS: Dict[str, List[str]] = {
         "core",
         "pos",
         "cash",
-        "inventory_bom",
+        "crm_loyalty",
+        "payments_wompi",
     ],
 }
 
 VERTICAL_LABELS: Dict[str, str] = {
-    "restaurant": "Restaurante / Gastronomía",
+    "food_express": "Comida Rápida / POS + CRM (Sin Inventario)",
+    "restaurant": "Restaurante Completo (Inventario + Recetas + Domicilios)",
     "carwash": "Lavadero de Carros",
     "generic": "Comercio / Servicios General",
 }

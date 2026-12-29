@@ -17,6 +17,7 @@ class PaymentMethod(str, Enum):
     TRANSFER = "transfer"
     NEQUI = "nequi"
     DAVIPLATA = "daviplata"
+    WOMPI = "wompi"
     OTHER = "other"
 
 

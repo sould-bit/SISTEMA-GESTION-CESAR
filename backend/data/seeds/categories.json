@@ -1,29 +1,64 @@
 {
-    "categories": [
-        {
-            "name": "Venta Directa",
-            "description": "Categoría de mercadería. Clasifica los ítems que no tienen ningún proceso: en el estado en el que entra, sale (1 a 1).",
-            "is_active": true
-        },
-        {
-            "name": "Materia Prima",
-            "description": "Insumos y productos que sirven para crear platos o hacen parte de la receta de un producto.",
-            "is_active": true
-        },
-        {
-            "name": "Carta",
-            "description": "El producto final que se vende, tiene asociado receta (Platos).",
-            "is_active": true
-        },
-        {
-            "name": "Producción Interna",
-            "description": "Productos intermedios que se fabrican en el lugar (Salsas, Masas).",
-            "is_active": true
-        },
-        {
-            "name": "Combos",
-            "description": "Conjunto de productos que se venden juntos.",
-            "is_active": true
-        }
-    ]
+  "categories": [
+    {
+      "company_slug": "cholados",
+      "name": "Cholados Tradicionales",
+      "description": "Cholados vallunos con hielo raspado, fruta fresca, melado y leche condensada",
+      "is_active": true
+    },
+    {
+      "company_slug": "cholados",
+      "name": "Especiales con Helado",
+      "description": "Copas, ensaladas de frutas y cholados supremos con helado artesanal",
+      "is_active": true
+    },
+    {
+      "company_slug": "cholados",
+      "name": "Bebidas Vallunas",
+      "description": "Luladas, champús y refrescos naturales",
+      "is_active": true
+    },
+    {
+      "company_slug": "fastops",
+      "name": "Carta",
+      "description": "Platos principales elaborados con receta en cocina",
+      "is_active": true
+    },
+    {
+      "company_slug": "fastops",
+      "name": "Venta Directa",
+      "description": "Bebidas y productos listos para venta directa con puente 1:1",
+      "is_active": true
+    },
+    {
+      "company_slug": "fastops",
+      "name": "Materia Prima",
+      "description": "Insumos y materias primas controladas por lotes FIFO",
+      "is_active": true
+    },
+    {
+      "company_slug": "fastops",
+      "name": "Producción Interna",
+      "description": "Sub-recetas y preparaciones elaboradas internamente",
+      "is_active": true
+    },
+    {
+      "company_slug": "autospa",
+      "name": "Lavado Exterior",
+      "description": "Servicios de lavado exterior por tipo de vehículo",
+      "is_active": true
+    },
+    {
+      "company_slug": "autospa",
+      "name": "Detailing Interior",
+      "description": "Servicios especializados de detallado, polichado y cojinería",
+      "is_active": true
+    },
+    {
+      "company_slug": "autospa",
+      "name": "Insumos de Lavado",
+      "description": "Químicos, shampoos y ceras controladas por inventario FIFO",
+      "is_active": true
+    }
+  ]
 }

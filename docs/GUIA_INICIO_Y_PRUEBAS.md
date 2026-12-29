@@ -117,7 +117,40 @@ docker exec backend_FastOps alembic upgrade head
 
 # 5. (Opcional — solo si la base de datos está vacía) Poblar datos de prueba
 docker exec backend_FastOps python scripts/seed/master_seed.py
+
+# Ver resumen sin escribir en BD (--dry-run) o reiniciar desde cero (--reset)
+docker exec backend_FastOps python scripts/seed/master_seed.py --dry-run
+docker exec backend_FastOps python scripts/seed/master_seed.py --reset
 ```
+
+### Credenciales de Prueba (Semilla `master_seed.py`)
+
+#### Tenant 1 (SIN Inventario + CRM + Wompi): **Cholados El Parque** (`slug: cholados` — vertical `food_express`)
+| Usuario | Correo | Rol RBAC | Sucursal | Contraseña demo |
+| --- | --- | --- | --- | --- |
+| `admin` | `admin@cholados.com` | Administrador (`admin`) | Todas | `Cholados2026!` |
+| `caja1` | `caja@cholados.com` | Cajero (`cashier`) | `PARQUE` | `Cholados2026!` |
+
+Datos incluidos en `cholados`: **Sin inventario ni recetas** (`inventory_bom` y `restaurant_kitchen` apagados — ventas directas sin bloqueo de stock), 1 sucursal (`PARQUE`), 5 productos (*Cholado Valluno*, *Cholado Supremo con Helado*, *Lulada Valluna*, *Raspao*, *Ensalada de Frutas*), 3 toppings/adiciones, **4 clientes CRM** distribuidos en segmentos (`VIP`, `Recurrente`, `En Riesgo`, `Nuevo`), **3 promociones activas** (`CHOLADO15`, `VUELVE20`, `VIP3000`), 9 órdenes (incluyendo pagos en efectivo, tarjeta, Nequi y **Wompi**) y 1 caja abierta en `PARQUE`.
+
+#### Tenant 2 (CON Inventario FIFO + Recetas + Domicilios): **Restaurante FastOps** (`slug: fastops` — vertical `restaurant`)
+| Usuario | Correo | Rol RBAC | Sucursal | Contraseña demo |
+| --- | --- | --- | --- | --- |
+| `admin` | `admin@fastops.com` | Administrador (`admin`) | Todas | `FastOps2026!` |
+| `gerente` | `gerente@fastops.com` | Gerente (`manager`) | Todas | `FastOps2026!` |
+| `cajero1` | `cajero@fastops.com` | Cajero (`cashier`) | `MAIN` | `FastOps2026!` |
+| `cocinero1` | `cocina@fastops.com` | Cocinero (`cook`) | `MAIN` | `FastOps2026!` |
+| `domiciliario1` | `domicilios@fastops.com` | Repartidor (`delivery`) | `MAIN` | `FastOps2026!` |
+
+Datos incluidos en `fastops`: 2 sucursales (`MAIN`, `NORTE`), 10 insumos FIFO (2 bajo mínimo para alertas: *Queso Cheddar* y *Tocineta Ahumada*), 5 platos con receta, 3 bebidas de venta directa 1:1, 4 modificadores, 3 clientes CRM, 6 órdenes (`ORD-0001` a `ORD-0006`) en distintos estados y **1 turno de caja abierto en `MAIN`** con base de `$ 200.000 COP`.
+
+#### Tenant 3 (Multi-Vertical Lavadero): **AutoSpa Express** (`slug: autospa` — vertical `carwash`)
+| Usuario | Correo | Rol RBAC | Sucursal | Contraseña demo |
+| --- | --- | --- | --- | --- |
+| `admin` | `admin@autospa.com` | Administrador (`admin`) | Todas | `AutoSpa2026!` |
+| `operario1` | `operario@autospa.com` | Cajero (`cashier`) | `SEDE1` | `AutoSpa2026!` |
+
+Datos incluidos en `autospa`: 1 sucursal (`SEDE1`), 3 insumos químicos (1 bajo mínimo: *Cera Carnauba Líquida*), 4 servicios de lavado/detailing, 2 clientes CRM y 2 órdenes (`WASH-0001`, `WASH-0002`).
 
 ### URLs disponibles
 - **Frontend (Panel Admin, POS, Caja, Cocina):** http://localhost:5173
@@ -167,8 +200,8 @@ Abre: http://localhost:5173
 
 ### Con Docker
 ```powershell
-# Suites nuevas de regresión P0 y P1 + unitarios
-docker exec -e USE_REAL_DB=false backend_FastOps pytest tests/integration/test_p0_security_and_integrity.py tests/integration/test_p1_operations_and_modules.py tests/unit/ -v
+# Suites nuevas de regresión P0, P1 y P2 (Express sin inventario + Wompi + CRM) + unitarios
+docker exec -e USE_REAL_DB=false backend_FastOps pytest tests/integration/test_p0_security_and_integrity.py tests/integration/test_p1_operations_and_modules.py tests/integration/test_p2_express_wompi_crm.py tests/unit/ -v
 ```
 
 ### En local

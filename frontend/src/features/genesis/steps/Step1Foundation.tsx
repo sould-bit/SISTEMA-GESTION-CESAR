@@ -19,6 +19,9 @@ export const Step1Foundation = () => {
     const dispatch = useAppDispatch();
     const foundation = useAppSelector(state => state.genesis.foundation);
     const [logoPreview, setLogoPreview] = useState<string | null>(null);
+    const [businessType, setBusinessType] = useState<
+        'food_express' | 'restaurant' | 'carwash' | 'generic'
+    >(foundation.businessType || 'food_express');
 
     const { register, handleSubmit, formState: { errors } } = useForm<FoundationForm>({
         resolver: zodResolver(foundationSchema),
@@ -31,7 +34,7 @@ export const Step1Foundation = () => {
     });
 
     const onSubmit = (data: FoundationForm) => {
-        dispatch(updateFoundation({ ...data, logo: logoPreview || undefined }));
+        dispatch(updateFoundation({ ...data, businessType, logo: logoPreview || undefined }));
         dispatch(setStep(2));
     };
 
@@ -124,7 +127,46 @@ export const Step1Foundation = () => {
                         error={errors.phone?.message}
                     />
 
-                    <div className="pt-8">
+                    <div className="space-y-2">
+                        <label className="block text-xs uppercase tracking-wider text-text-muted font-bold">
+                            Modo Operativo del Negocio
+                        </label>
+                        <div className="grid grid-cols-1 gap-2">
+                            {[
+                                {
+                                    id: 'food_express',
+                                    title: 'Comida Rápida / POS + CRM (Sin Inventario)',
+                                    desc: 'Cholados, heladerías, cafeterías: pedidos, pagos Wompi y fidelización',
+                                },
+                                {
+                                    id: 'restaurant',
+                                    title: 'Restaurante Completo (Con Inventario y Recetas)',
+                                    desc: 'Lotes FIFO, recetas, comandas de cocina y domicilios',
+                                },
+                                {
+                                    id: 'carwash',
+                                    title: 'Lavadero de Carros / Servicios',
+                                    desc: 'Bahías, vehículos, comisiones, CRM y pagos Wompi',
+                                },
+                            ].map((opt) => (
+                                <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => setBusinessType(opt.id as any)}
+                                    className={`text-left p-3 rounded-xl border transition-all ${
+                                        businessType === opt.id
+                                            ? 'bg-accent-orange/15 border-accent-orange text-white'
+                                            : 'bg-bg-deep/60 border-border-dark text-text-muted hover:text-white'
+                                    }`}
+                                >
+                                    <p className="text-xs font-bold">{opt.title}</p>
+                                    <p className="text-[11px] text-text-muted">{opt.desc}</p>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    <div className="pt-4">
                         <button
                             type="submit"
                             className="w-full bg-accent-orange hover:bg-orange-500 text-white font-bold py-4 px-8 rounded-xl shadow-[0_4px_20px_rgba(255,107,0,0.3)] hover:shadow-[0_4px_30px_rgba(255,107,0,0.5)] transition-all transform hover:-translate-y-1 flex items-center justify-center gap-3 group"

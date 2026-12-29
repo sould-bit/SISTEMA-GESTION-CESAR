@@ -1,18 +1,87 @@
 {
   "companies": [
     {
-      "name": "Restaurante FastOps",
-      "code": "fastops",
-      "description": "Sistema de gestión para restaurante",
+      "name": "Cholados El Parque",
+      "slug": "cholados",
+      "legal_name": "Cholados y Frutas El Parque S.A.S.",
+      "tax_id": "901555777-9",
+      "owner_name": "Daniela Valencia",
+      "owner_email": "admin@cholados.com",
+      "owner_phone": "+57 316 888 9900",
+      "plan": "basic",
+      "business_type": "food_express",
+      "enabled_modules": [
+        "core",
+        "pos",
+        "cash",
+        "crm_loyalty",
+        "payments_wompi"
+      ],
       "is_active": true,
-      "subscription_plan": "premium"
+      "subscription": {
+        "plan": "basic",
+        "status": "active",
+        "amount": 79000,
+        "currency": "COP"
+      }
     },
     {
-      "name": "Café Central",
-      "code": "cafe_central",
-      "description": "Cafetería con servicio express",
+      "name": "Restaurante FastOps",
+      "slug": "fastops",
+      "legal_name": "Restaurante FastOps S.A.S.",
+      "tax_id": "901234567-1",
+      "owner_name": "César Martínez",
+      "owner_email": "admin@fastops.com",
+      "owner_phone": "+57 300 123 4567",
+      "plan": "premium",
+      "business_type": "restaurant",
+      "enabled_modules": [
+        "core",
+        "pos",
+        "cash",
+        "crm_loyalty",
+        "payments_wompi",
+        "inventory_bom",
+        "restaurant_kitchen",
+        "restaurant_delivery",
+        "restaurant_menu_engineering"
+      ],
       "is_active": true,
-      "subscription_plan": "basic"
+      "subscription": {
+        "plan": "premium",
+        "status": "active",
+        "amount": 189000,
+        "currency": "COP"
+      }
+    },
+    {
+      "name": "AutoSpa Express",
+      "slug": "autospa",
+      "legal_name": "AutoSpa Express S.A.S.",
+      "tax_id": "901987654-2",
+      "owner_name": "Laura Gómez",
+      "owner_email": "admin@autospa.com",
+      "owner_phone": "+57 310 987 6543",
+      "plan": "basic",
+      "business_type": "carwash",
+      "enabled_modules": [
+        "core",
+        "pos",
+        "cash",
+        "crm_loyalty",
+        "payments_wompi",
+        "inventory_bom",
+        "carwash_vehicles",
+        "carwash_bays",
+        "carwash_commissions"
+      ],
+      "is_active": true,
+      "subscription": {
+        "plan": "basic",
+        "status": "active",
+        "amount": 99000,
+        "currency": "COP"
+      }
     }
   ]
 }

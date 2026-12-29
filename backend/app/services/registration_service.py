@@ -93,7 +93,13 @@ class RegistrationService:
                     detail=f"El identificador '{data.company_slug}' ya está en uso. Sugerencia: {availability.suggestion}"
                 )
 
-            # 2. Crear Company
+            # 2. Crear Company con vertical y módulos seleccionados
+            from app.core.modules import ModuleRegistry
+            resolved_modules = (
+                ModuleRegistry.validate_modules(data.enabled_modules)
+                if data.enabled_modules is not None
+                else ModuleRegistry.get_preset(data.business_type)
+            )
             company = Company(
                 name=data.company_name,
                 slug=data.company_slug,
@@ -104,6 +110,8 @@ class RegistrationService:
                 legal_name=data.legal_name,
                 tax_id=data.tax_id,
                 plan=data.plan,
+                business_type=data.business_type,
+                enabled_modules=resolved_modules,
                 is_active=True
             )
             self.db.add(company)

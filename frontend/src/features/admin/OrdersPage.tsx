@@ -7,6 +7,7 @@ import {
 } from '../orders/orders.service';
 import { useCompanyModules } from '../../hooks/useCompanyModules';
 import { useRealtimeOrders } from '../../hooks/useRealtimeOrders';
+import { WompiCheckoutSession, wompiService } from '../orders/wompi.service';
 
 const NEXT_STATUS_MAP: Partial<Record<OrderStatus, OrderStatus>> = {
     pending: 'confirmed',
@@ -32,7 +33,9 @@ const PAYMENT_METHODS: { value: PaymentMethod; label: string }[] = [
 ];
 
 export const OrdersPage = () => {
-    const { statusLabels } = useCompanyModules();
+    const { statusLabels, hasModule } = useCompanyModules();
+    const hasKitchen = hasModule('restaurant_kitchen');
+    const hasWompi = hasModule('payments_wompi');
     const [viewMode, setViewMode] = useState<'board' | 'list'>('board');
     const [orders, setOrders] = useState<Order[]>([]);
     const [total, setTotal] = useState(0);
@@ -51,6 +54,8 @@ export const OrdersPage = () => {
     const [payAmount, setPayAmount] = useState('');
     const [payMethod, setPayMethod] = useState<PaymentMethod>('cash');
     const [payBusy, setPayBusy] = useState(false);
+    const [wompiLink, setWompiLink] = useState<WompiCheckoutSession | null>(null);
+    const [wompiBusy, setWompiBusy] = useState(false);
 
     const formatCurrency = (val: number | string | undefined) => {
         const num = Number(val ?? 0);
@@ -445,12 +450,33 @@ export const OrdersPage = () => {
                             >
                                 Descargar Ticket PDF
                             </button>
-                            <button
-                                onClick={() => handleDownloadPdf(selectedOrder.id, 'kitchen')}
-                                className="text-xs px-3 py-1.5 rounded-lg bg-bg-deep border border-border-dark text-white hover:border-accent-orange"
-                            >
-                                Descargar Comanda PDF
-                            </button>
+                            {hasKitchen && (
+                                <button
+                                    onClick={() => handleDownloadPdf(selectedOrder.id, 'kitchen')}
+                                    className="text-xs px-3 py-1.5 rounded-lg bg-bg-deep border border-border-dark text-white hover:border-accent-orange"
+                                >
+                                    Descargar Comanda PDF
+                                </button>
+                            )}
+                            {hasWompi && selectedOrder.status !== 'cancelled' && (
+                                <button
+                                    disabled={wompiBusy}
+                                    onClick={async () => {
+                                        setWompiBusy(true);
+                                        try {
+                                            const session = await wompiService.createCheckout(selectedOrder.id);
+                                            setWompiLink(session);
+                                        } catch (err: any) {
+                                            alert(err.response?.data?.detail || 'No se pudo generar el link Wompi');
+                                        } finally {
+                                            setWompiBusy(false);
+                                        }
+                                    }}
+                                    className="text-xs px-3 py-1.5 rounded-lg bg-accent-orange/15 border border-accent-orange/40 text-accent-orange font-semibold hover:bg-accent-orange/25"
+                                >
+                                    {wompiBusy ? 'Generando...' : 'Cobrar con Link Wompi'}
+                                </button>
+                            )}
                             {selectedOrder.status !== 'cancelled' && selectedOrder.status !== 'delivered' && (
                                 <button
                                     onClick={() => handleCancelOrder(selectedOrder)}
@@ -460,6 +486,54 @@ export const OrdersPage = () => {
                                 </button>
                             )}
                         </div>
+
+                        {wompiLink && wompiLink.order_id === selectedOrder.id && (
+                            <div className="bg-bg-deep border border-accent-orange/40 rounded-xl p-3 text-xs space-y-2">
+                                <div className="flex items-center justify-between">
+                                    <span className="font-bold text-accent-orange">
+                                        Link Wompi ({wompiLink.reference}) — {formatCurrency(wompiLink.amount)}
+                                    </span>
+                                    <button
+                                        onClick={() => setWompiLink(null)}
+                                        className="text-text-muted hover:text-white"
+                                    >
+                                        Cerrar
+                                    </button>
+                                </div>
+                                <div className="flex flex-wrap gap-2">
+                                    <a
+                                        href={wompiLink.checkout_url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="px-3 py-1.5 rounded-lg bg-accent-orange text-white font-semibold"
+                                    >
+                                        Abrir Web Checkout
+                                    </a>
+                                    <button
+                                        onClick={() => navigator.clipboard?.writeText(wompiLink.checkout_url)}
+                                        className="px-3 py-1.5 rounded-lg bg-card-dark border border-border-dark text-white"
+                                    >
+                                        Copiar URL
+                                    </button>
+                                    {wompiLink.environment === 'sandbox' && (
+                                        <button
+                                            onClick={async () => {
+                                                await wompiService.simulateSandbox(wompiLink.reference, 'APPROVED');
+                                                const refreshed = await ordersService.getOrder(selectedOrder.id);
+                                                setSelectedOrder(refreshed);
+                                                setOrders((prev) =>
+                                                    prev.map((o) => (o.id === refreshed.id ? refreshed : o))
+                                                );
+                                                setWompiLink(null);
+                                            }}
+                                            className="px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-semibold"
+                                        >
+                                            Simular Aprobado (Sandbox)
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        )}
 
                         {/* Items */}
                         <div className="bg-bg-deep rounded-xl p-4 border border-border-dark space-y-2">
@@ -475,6 +549,12 @@ export const OrdersPage = () => {
                             ))}
                             <div className="pt-2 border-t border-border-dark text-xs space-y-1">
                                 <div className="flex justify-between text-text-muted"><span>Subtotal</span><span>{formatCurrency(selectedOrder.subtotal)}</span></div>
+                                {Number(selectedOrder.discount_total ?? 0) > 0 && (
+                                    <div className="flex justify-between text-emerald-400">
+                                        <span>Descuento {selectedOrder.discount_code ? `(${selectedOrder.discount_code})` : ''}</span>
+                                        <span>-{formatCurrency(selectedOrder.discount_total)}</span>
+                                    </div>
+                                )}
                                 <div className="flex justify-between text-text-muted"><span>Impuestos</span><span>{formatCurrency(selectedOrder.tax_total)}</span></div>
                                 {Number(selectedOrder.delivery_fee) > 0 && (
                                     <div className="flex justify-between text-text-muted"><span>Domicilio</span><span>{formatCurrency(selectedOrder.delivery_fee)}</span></div>

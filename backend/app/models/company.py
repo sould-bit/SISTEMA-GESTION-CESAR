@@ -1,4 +1,4 @@
-from typing import Optional, List
+from typing import Optional, List, Dict, Any
 from datetime import datetime
 from sqlmodel import SQLModel, Field, Relationship
 from sqlalchemy import Index, Column, JSON 
@@ -33,6 +33,11 @@ class Company(SQLModel, table=True):
         default=None,
         sa_column=Column(JSON, nullable=True),
         description="Lista de módulos activos para el tenant"
+    )
+    payment_config: Optional[Dict[str, Any]] = Field(
+        default=None,
+        sa_column=Column(JSON, nullable=True),
+        description="Configuración de pasarela de pagos por empresa (Wompi)"
     )
     
     # Auditoría

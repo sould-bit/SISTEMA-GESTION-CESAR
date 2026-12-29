@@ -51,9 +51,11 @@ export const SIDEBAR_NAV_ITEMS: SidebarNavItem[] = [
     { name: 'POS', path: '/admin/pos', icon: 'point_of_sale', requiredModule: 'pos', requiredPermission: 'orders.create' },
     { name: 'Pedidos', path: '/admin/orders', icon: 'receipt_long', requiredModule: 'pos', requiredPermission: 'orders.read' },
     { name: 'Caja', path: '/admin/cash', icon: 'payments', requiredModule: 'cash', requiredPermission: 'cash.read' },
+    { name: 'Catálogo & Menú', path: '/admin/catalog', icon: 'menu_book', requiredModule: 'pos', requiredPermission: 'products.read' },
+    { name: 'CRM & Promos', path: '/admin/crm', icon: 'loyalty', requiredModule: 'crm_loyalty', requiredPermission: 'customers.read' },
     { name: 'Inventario', path: '/admin/inventory', icon: 'inventory_2', requiredModule: 'inventory_bom', requiredPermission: 'inventory.read' },
     {
-        name: 'Cocina & Menú',
+        name: 'Cocina & Recetas',
         path: '/kitchen',
         icon: 'restaurant',
         requiredModule: 'restaurant_kitchen',
@@ -66,7 +68,7 @@ export const SIDEBAR_NAV_ITEMS: SidebarNavItem[] = [
                 requiredPermission: 'reports.sales',
             },
             {
-                name: 'Panel de Control',
+                name: 'Recetas e Insumos',
                 path: '/admin/setup',
                 icon: 'tune',
                 requiredModule: 'restaurant_kitchen',
@@ -76,6 +78,7 @@ export const SIDEBAR_NAV_ITEMS: SidebarNavItem[] = [
     },
     { name: 'Staff', path: '/admin/staff', icon: 'group', requiredModule: 'core', requiredPermission: 'users.read' },
     { name: 'Sucursales', path: '/admin/branches', icon: 'store', requiredModule: 'core', requiredPermission: 'branches.read' },
+    { name: 'Módulos & Pagos', path: '/admin/modules', icon: 'extension', requiredModule: 'core', requiredPermission: 'settings.read' },
 ];
 
 export const DEFAULT_STATUS_LABELS: Record<string, string> = {
@@ -88,6 +91,7 @@ export const DEFAULT_STATUS_LABELS: Record<string, string> = {
 };
 
 export const VERTICAL_DISPLAY_LABELS: Record<string, string> = {
+    food_express: 'POS Ágil + CRM',
     restaurant: 'Restaurante',
     carwash: 'Lavadero',
     generic: 'Operación',

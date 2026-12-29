@@ -14,6 +14,7 @@ export type PaymentMethod =
     | 'transfer'
     | 'nequi'
     | 'daviplata'
+    | 'wompi'
     | 'other';
 
 export type PaymentStatus = 'pending' | 'completed' | 'refunded' | 'failed';
@@ -48,8 +49,11 @@ export interface Order {
     company_id: number;
     status: OrderStatus;
     subtotal: number | string;
+    discount_total?: number | string;
     tax_total: number | string;
     total: number | string;
+    promotion_id?: number | null;
+    discount_code?: string | null;
     customer_notes?: string | null;
     created_at: string;
     updated_at?: string | null;
@@ -99,6 +103,8 @@ export interface CreateOrderPayload {
     customer_notes?: string;
     payments?: PaymentCreatePayload[];
     customer_id?: number;
+    promotion_code?: string;
+    manual_discount?: number;
     delivery_type: 'dine_in' | 'takeaway' | 'delivery';
     delivery_address?: string;
     delivery_notes?: string;

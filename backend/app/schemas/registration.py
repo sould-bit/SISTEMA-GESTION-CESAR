@@ -37,6 +37,14 @@ class RegistrationRequest(BaseModel):
     # Plan seleccionado
     plan: str = Field(default="free", pattern="^(free|basic|premium)$")
 
+    # Modo operativo / vertical y módulos opcionales
+    business_type: str = Field(
+        default="restaurant",
+        pattern="^(food_express|restaurant|carwash|generic)$",
+        description="Perfil operativo inicial del negocio",
+    )
+    enabled_modules: Optional[list[str]] = Field(default=None)
+
     # Datos iniciales de la sucursal (Opcional)
     branch_name: Optional[str] = Field(default=None, max_length=100)
     branch_address: Optional[str] = Field(default=None, max_length=200)

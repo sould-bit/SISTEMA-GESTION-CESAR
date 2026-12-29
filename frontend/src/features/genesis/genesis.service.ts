@@ -27,6 +27,7 @@ export const submitGenesis = async (
             tax_id: state.foundation.nitRut,
             legal_name: state.foundation.companyName, // As per user request: legal name same as organization name
             plan: 'free',
+            business_type: state.foundation.businessType || 'food_express',
             // New fields for branch
             branch_name: state.territory.branchName,
             branch_address: state.territory.address

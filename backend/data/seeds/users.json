@@ -1,44 +1,94 @@
 {
   "users": [
     {
+      "company_slug": "cholados",
+      "username": "admin",
+      "email": "admin@cholados.com",
+      "password": "Cholados2026!",
+      "full_name": "Daniela Valencia",
+      "role_code": "admin",
+      "branch_code": null,
+      "is_active": true
+    },
+    {
+      "company_slug": "cholados",
+      "username": "caja1",
+      "email": "caja@cholados.com",
+      "password": "Cholados2026!",
+      "full_name": "Camilo Mosquera",
+      "role_code": "cashier",
+      "branch_code": "PARQUE",
+      "is_active": true
+    },
+    {
+      "company_slug": "fastops",
       "username": "admin",
       "email": "admin@fastops.com",
-      "password": "admin123",
-      "full_name": "Administrador Sistema",
-      "is_active": true,
+      "password": "FastOps2026!",
+      "full_name": "César Martínez",
       "role_code": "admin",
-      "company_code": "fastops",
-      "branch_code": "MAIN"
+      "branch_code": null,
+      "is_active": true
     },
     {
+      "company_slug": "fastops",
+      "username": "gerente",
+      "email": "gerente@fastops.com",
+      "password": "FastOps2026!",
+      "full_name": "Carolina Ríos",
+      "role_code": "manager",
+      "branch_code": null,
+      "is_active": true
+    },
+    {
+      "company_slug": "fastops",
       "username": "cajero1",
       "email": "cajero@fastops.com",
-      "password": "cajero123",
-      "full_name": "Juan Pérez",
-      "is_active": true,
+      "password": "FastOps2026!",
+      "full_name": "Andrés Mejía",
       "role_code": "cashier",
-      "company_code": "fastops",
-      "branch_code": "MAIN"
+      "branch_code": "MAIN",
+      "is_active": true
     },
     {
+      "company_slug": "fastops",
       "username": "cocinero1",
       "email": "cocina@fastops.com",
-      "password": "cocina123",
-      "full_name": "María García",
-      "is_active": true,
-      "role_code": "kitchen",
-      "company_code": "fastops",
-      "branch_code": "MAIN"
+      "password": "FastOps2026!",
+      "full_name": "Mateo Vargas",
+      "role_code": "cook",
+      "branch_code": "MAIN",
+      "is_active": true
     },
     {
+      "company_slug": "fastops",
       "username": "domiciliario1",
-      "email": "delivery@fastops.com",
-      "password": "delivery123",
-      "full_name": "Carlos Rodríguez",
-      "is_active": true,
+      "email": "domicilios@fastops.com",
+      "password": "FastOps2026!",
+      "full_name": "Santiago Pardo",
       "role_code": "delivery",
-      "company_code": "fastops",
-      "branch_code": "MAIN"
+      "branch_code": "MAIN",
+      "is_active": true
+    },
+    {
+      "company_slug": "autospa",
+      "username": "admin",
+      "email": "admin@autospa.com",
+      "password": "AutoSpa2026!",
+      "full_name": "Laura Gómez",
+      "role_code": "admin",
+      "branch_code": null,
+      "is_active": true
+    },
+    {
+      "company_slug": "autospa",
+      "username": "operario1",
+      "email": "operario@autospa.com",
+      "password": "AutoSpa2026!",
+      "full_name": "Julián Torres",
+      "role_code": "cashier",
+      "branch_code": "SEDE1",
+      "is_active": true
     }
   ]
 }

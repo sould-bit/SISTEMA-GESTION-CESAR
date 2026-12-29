@@ -33,7 +33,14 @@ export const Sidebar = () => {
     };
 
     const verticalLabel = VERTICAL_DISPLAY_LABELS[businessType] || 'Operación';
-    const brandIcon = businessType === 'carwash' ? 'local_car_wash' : businessType === 'generic' ? 'storefront' : 'fastfood';
+    const brandIcon =
+        businessType === 'carwash'
+            ? 'local_car_wash'
+            : businessType === 'food_express'
+            ? 'icecream'
+            : businessType === 'generic'
+            ? 'storefront'
+            : 'fastfood';
 
     return (
         <aside className="hidden lg:flex flex-col w-64 h-full border-r border-border-dark bg-[#0B1120] shrink-0 font-sans">

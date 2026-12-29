@@ -32,7 +32,9 @@ from app.routers import (
     intelligence,
     users,
     branches,
-    modules
+    modules,
+    crm,
+    wompi,
 )
 from fastapi.staticfiles import StaticFiles
 from .core.websockets import sio # Import Socket.IO server
@@ -94,6 +96,8 @@ app.include_router(intelligence.router)
 app.include_router(users.router)
 app.include_router(branches.router)
 app.include_router(modules.router)
+app.include_router(crm.router)
+app.include_router(wompi.router)
 
 # Mount Socket.IO server for real-time updates
 sio_asgi_app = socketio.ASGIApp(sio, socketio_path="")
